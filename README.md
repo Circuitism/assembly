@@ -1,0 +1,97 @@
+# Assembly Implementation Tracker
+
+A strict, evidence-oriented lifecycle registry for tracking whether recommendations from citizens' assemblies, participatory budgeting, and other participatory processes are acknowledged, accepted, modified, budgeted, implemented, evaluated, rejected, or allowed to disappear.
+
+The project exists because deliberation is not self-executing. Evidence on participatory processes shows that implementation depends on cost, challenge to incumbent policy, administrative capacity, political support, process quality, and whether authorities must publicly respond. This repository provides a small protocol core and reference implementation for making that follow-through visible.
+
+## What it does
+
+- stores proposals in a machine-readable public registry;
+- records lifecycle events with accountable actors, dates, rationale, evidence links, deadlines, and cost estimates;
+- enforces explicit lifecycle transitions;
+- derives current status and overdue state;
+- links events through canonical SHA-256 payload hashes;
+- rejects structurally invalid or incomplete registries;
+- produces implementation-rate and overdue summaries.
+
+## What it does not do
+
+- It does not prove that a proposal was meaningfully implemented merely because final policy text resembles it.
+- It does not decide whether an authority should accept a recommendation.
+- It does not replace human judgment, participant follow-up, qualitative evaluation, or independent audit.
+- It does not publish participant personal data; public actors should be institutions or roles whenever possible.
+
+## Lifecycle
+
+```text
+proposed
+  → acknowledged
+    → accepted / modified / rejected / withdrawn
+      → budgeted / implementation_started / stalled
+        → implemented
+          → evaluated
+```
+
+Terminal states are `implemented` after evaluation, `evaluated`, `rejected`, and `withdrawn`. Active commitments become overdue when their latest implementation deadline passes before implementation.
+
+## Quick start
+
+```bash
+npm install
+npm test
+npm run sample
+npm run validate
+```
+
+Create a sample registry:
+
+```bash
+node dist/src/cli.js init data/sample-registry.json
+```
+
+Validate it:
+
+```bash
+node dist/src/cli.js validate data/sample-registry.json
+```
+
+Summarize it:
+
+```bash
+node dist/src/cli.js summarize data/sample-registry.json
+```
+
+## Registry principles
+
+1. **Public rationale is mandatory.** A silent status change is not accountability.
+2. **Modification is visible.** Modified recommendations must carry a modification summary rather than pretending the original passed unchanged.
+3. **Deadlines are explicit.** Accepted work without an implementation date can become invisible.
+4. **Evidence is linked.** Events should cite resolutions, budgets, meeting minutes, procurement records, completion evidence, or evaluation reports.
+5. **Hashing is tamper-evidence, not truth.** The hash chain helps detect registry modification, but it cannot prove that the underlying evidence is accurate.
+6. **Privacy outranks completeness.** Participant-identifying information should not be included unless there is explicit consent and a public-interest reason.
+
+## Project status
+
+This is an initial protocol core, not a production government platform. The next implementation layers should include:
+
+- a public web dashboard;
+- append/import workflows for clerks and civil-society auditors;
+- proposal modification diffs;
+- participant follow-up notifications;
+- immutable publication or transparency-log integration;
+- role-based write access with public read access;
+- multilingual accessibility;
+- independent evaluation methodology.
+
+## Repository layout
+
+```text
+src/       strict TypeScript protocol core and CLI
+test/      node:test lifecycle and validation tests
+data/      generated sample registry
+docs/      protocol notes and implementation guidance
+```
+
+## License
+
+CC0-1.0 unless otherwise noted.
