@@ -1,5 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createSampleRegistry } from './sample.js';
+import { appendLifecycleEvent } from './protocol.js';
+import { renderDashboard } from './render.js';
 import { summarizeRegistry } from './protocol.js';
 import { parseRegistry } from './validate.js';
 
@@ -8,6 +10,8 @@ const usage = (): string => [
   '  tracker init <output.json>',
   '  tracker validate <registry.json>',
   '  tracker summarize <registry.json>',
+  '  tracker render <registry.json> <output.html>',
+  '  tracker append <registry.json> <event.json>',
 ].join('\n');
 
 const writeSample = ({ path }: { readonly path: string }): number => {
@@ -42,8 +46,38 @@ const summarizeFile = ({ path }: { readonly path: string }): number => {
   return 0;
 };
 
+const renderFile = ({ registryPath, outputPath }: { readonly registryPath: string; readonly outputPath: string }): number => {
+  const result = loadRegistry({ path: registryPath });
+  if (!result.ok) {
+    console.error(result.error.message);
+    return 1;
+  }
+  writeFileSync(outputPath, renderDashboard({ registry: result.value, now: new Date().toISOString() }), 'utf8');
+  console.log(`Wrote dashboard to ${outputPath}`);
+  return 0;
+};
+
+const appendFile = ({ registryPath, eventPath }: { readonly registryPath: string; readonly eventPath: string }): number => {
+  const result = loadRegistry({ path: registryPath });
+  if (!result.ok) {
+    console.error(result.error.message);
+    return 1;
+  }
+  const input = JSON.parse(readFileSync(eventPath, 'utf8'));
+  const event = appendLifecycleEvent({ registry: result.value, input });
+  if (!event.ok) {
+    console.error(event.error.message);
+    event.error.details.forEach((detail) => console.error(`- ${detail}`));
+    return 1;
+  }
+  const updated = { ...result.value, events: [...result.value.events, event.value] };
+  writeFileSync(registryPath, `${JSON.stringify(updated, null, 2)}\n`, 'utf8');
+  console.log(`Appended event ${event.value.id}`);
+  return 0;
+};
+
 export const runCli = ({ argv }: { readonly argv: readonly string[] }): number => {
-  const [command, path] = argv;
+  const [command, path, target] = argv;
   if (!command || !path) {
     console.error(usage());
     return 1;
@@ -51,6 +85,8 @@ export const runCli = ({ argv }: { readonly argv: readonly string[] }): number =
   if (command === 'init') return writeSample({ path });
   if (command === 'validate') return validateFile({ path });
   if (command === 'summarize') return summarizeFile({ path });
+  if (command === 'render' && target) return renderFile({ registryPath: path, outputPath: target });
+  if (command === 'append' && target) return appendFile({ registryPath: path, eventPath: target });
   console.error(usage());
   return 1;
 };

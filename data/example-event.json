@@ -1,0 +1,16 @@
+{
+  "id": "evt-004",
+  "proposalId": "pb-2026-001",
+  "status": "budgeted",
+  "occurredAt": "2026-06-01T00:00:00.000Z",
+  "actorId": "pw-001",
+  "rationale": "Council approved the capital budget allocation.",
+  "implementationDeadline": "2027-05-10T00:00:00.000Z",
+  "costEstimate": "$420,000 approved budget",
+  "evidenceRefs": [
+    {
+      "label": "Budget ordinance",
+      "url": "https://example.org/budget/2026"
+    }
+  ]
+}

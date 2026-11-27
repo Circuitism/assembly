@@ -55,11 +55,25 @@ Validate it:
 node dist/src/cli.js validate data/sample-registry.json
 ```
 
+Append a lifecycle event:
+
+```bash
+node dist/src/cli.js append data/sample-registry.json data/example-event.json
+```
+
+Render the public dashboard:
+
+```bash
+node dist/src/cli.js render data/sample-registry.json dashboard.html
+```
+
 Summarize it:
 
 ```bash
 node dist/src/cli.js summarize data/sample-registry.json
 ```
+
+The generated dashboard is deliberately minimal: gray tones, no decorative iconography, automatic light/dark mode with manual switching, centered responsive layout, status filtering, and no unnecessary visual chrome.
 
 ## Registry principles
 
@@ -74,7 +88,7 @@ node dist/src/cli.js summarize data/sample-registry.json
 
 This is an initial protocol core, not a production government platform. The next implementation layers should include:
 
-- a public web dashboard;
+- richer dashboard views and deployment guidance;
 - append/import workflows for clerks and civil-society auditors;
 - proposal modification diffs;
 - participant follow-up notifications;
