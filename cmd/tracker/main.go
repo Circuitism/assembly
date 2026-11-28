@@ -125,31 +125,42 @@ func proposalFromForm(r *http.Request, actorID string, now time.Time) (lifecycle
 	if title == "" || summary == "" || sourceProcess == "" || actorID == "" {
 		return lifecycle.Proposal{}, lifecycle.Event{}, fmt.Errorf("title, summary, source process, and actor are required")
 	}
+	submittedAt := formTime(r.FormValue("submittedAt"))
+	if submittedAt == "" {
+		submittedAt = now.UTC().Format(time.RFC3339)
+	}
 	id := fmt.Sprintf("proposal-%d", now.UnixNano())
-	proposal := lifecycle.Proposal{ID: id, Title: title, Summary: summary, SourceProcess: sourceProcess, SubmittedAt: now.UTC().Format(time.RFC3339), Topics: splitTopics(r.FormValue("topics")), EvidenceRefs: []lifecycle.EvidenceRef{}}
-	event := lifecycle.Event{ID: fmt.Sprintf("evt-%d", now.UnixNano()), ProposalID: id, Status: lifecycle.Proposed, OccurredAt: now.UTC().Format(time.RFC3339), ActorID: actorID, Rationale: "Proposal registered in the public implementation record.", EvidenceRefs: []lifecycle.EvidenceRef{}}
+	proposal := lifecycle.Proposal{ID: id, Title: title, Summary: summary, SourceProcess: sourceProcess, SubmittedAt: submittedAt, Topics: splitTopics(r.FormValue("topics")), EvidenceRefs: []lifecycle.EvidenceRef{}}
+	event := lifecycle.Event{ID: fmt.Sprintf("evt-%d", now.UnixNano()), ProposalID: id, Status: lifecycle.Proposed, OccurredAt: submittedAt, ActorID: actorID, Rationale: "Proposal registered in the public implementation record.", EvidenceRefs: []lifecycle.EvidenceRef{}}
 	return proposal, event, nil
 }
 
-func eventFromForm(r *http.Request, now time.Time) lifecycle.Event {
+func eventFromForm(r *http.Request, now time.Time) (lifecycle.Event, error) {
 	evidence := make([]lifecycle.EvidenceRef, 0)
 	label := strings.TrimSpace(r.FormValue("evidenceLabel"))
-	url := strings.TrimSpace(r.FormValue("evidenceUrl"))
-	if label != "" && url != "" {
-		evidence = append(evidence, lifecycle.EvidenceRef{Label: label, URL: url})
+	evidenceURL := strings.TrimSpace(r.FormValue("evidenceUrl"))
+	if (label == "") != (evidenceURL == "") {
+		return lifecycle.Event{}, fmt.Errorf("evidence label and URL must be provided together")
+	}
+	if label != "" {
+		evidence = append(evidence, lifecycle.EvidenceRef{Label: label, URL: evidenceURL})
+	}
+	occurredAt := formTime(r.FormValue("occurredAt"))
+	if occurredAt == "" {
+		occurredAt = now.UTC().Format(time.RFC3339)
 	}
 	return lifecycle.Event{
 		ID:                     fmt.Sprintf("evt-%d", now.UnixNano()),
 		ProposalID:             strings.TrimSpace(r.FormValue("proposalId")),
 		Status:                 lifecycle.Status(strings.TrimSpace(r.FormValue("status"))),
-		OccurredAt:             now.UTC().Format(time.RFC3339),
+		OccurredAt:             occurredAt,
 		ActorID:                strings.TrimSpace(r.FormValue("actorId")),
 		Rationale:              strings.TrimSpace(r.FormValue("rationale")),
 		ImplementationDeadline: formTime(r.FormValue("implementationDeadline")),
 		CostEstimate:           strings.TrimSpace(r.FormValue("costEstimate")),
 		ModificationSummary:    strings.TrimSpace(r.FormValue("modificationSummary")),
 		EvidenceRefs:           evidence,
-	}
+	}, nil
 }
 
 func writeFormError(w http.ResponseWriter, status int, message string) {
@@ -250,7 +261,11 @@ func serve(path, address string) error {
 				writeFormError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
-			input := eventFromForm(r, time.Now().UTC())
+			input, err := eventFromForm(r, time.Now().UTC())
+			if err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
 			event, err := lifecycle.AppendEvent(registry, input)
 			if err != nil {
 				writeFormError(w, http.StatusBadRequest, err.Error())

@@ -117,7 +117,7 @@ The generated dashboard is deliberately minimal: gray tones, no decorative icono
 1. **Public rationale is mandatory.** A silent status change is not accountability.
 2. **Modification is visible.** Modified recommendations must carry a modification summary rather than pretending the original passed unchanged.
 3. **Deadlines are explicit.** Accepted work without an implementation date can become invisible.
-4. **Evidence is linked.** Events should cite resolutions, budgets, meeting minutes, procurement records, completion evidence, or evaluation reports.
+4. **Evidence is linked.** Events should cite resolutions, budgets, meeting minutes, procurement records, completion evidence, or evaluation reports. Budgeting, implementation, and evaluation claims require at least one evidence reference.
 5. **Hashing is tamper-evidence, not truth.** The hash chain helps detect registry modification, but it cannot prove that the underlying evidence is accurate.
 6. **Privacy outranks completeness.** Participant-identifying information should not be included unless there is explicit consent and a public-interest reason.
 

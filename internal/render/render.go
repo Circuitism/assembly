@@ -44,6 +44,10 @@ func eventDate(value string) string {
 	return parsed.Format("2 Jan 2006")
 }
 
+func joinStrings(values []string) string {
+	return strings.Join(values, ", ")
+}
+
 func eventTime(value string) string {
 	parsed, err := time.Parse(time.RFC3339, value)
 	if err != nil {
@@ -124,7 +128,7 @@ button, input, select {
   outline: none;
 }
 button { cursor: pointer; }
-button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -273,6 +277,7 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
   font-weight: 630;
 }
 .operations-header p { margin: 3px 0 0; color: var(--muted); font-size: 0.92rem; }
+.form-hint { margin: 0; color: var(--faint); font-size: 0.82rem; }
 .operation-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .operation-tab {
   height: 34px;
@@ -307,8 +312,16 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
   outline: none;
 }
 .operation-panel textarea { min-height: 92px; resize: vertical; }
-.operation-panel button[type="submit"] { width: fit-content; height: 38px; padding: 0 14px; }
+.operation-panel button[type="submit"] {
+  width: fit-content;
+  height: 38px;
+  padding: 0 14px;
+  background: var(--inverse);
+  color: var(--inverse-text);
+  font-weight: 620;
+}
 .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.proposal-evidence { margin: -10px 0 16px; }
 .empty { padding: 30px 0; color: var(--muted); }
 .site-footer {
   background: var(--surface);
@@ -354,6 +367,8 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
   .status { justify-self: start; }
   .event { grid-template-columns: 1fr; gap: 4px; }
   .footer-grid { grid-template-columns: 1fr; }
+  .operations-header { align-items: stretch; flex-direction: column; }
+  .form-row { grid-template-columns: 1fr; }
 }
 </style>
 </head>
@@ -411,47 +426,51 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
       <p>Create the public record, register responsible actors, and append lifecycle events.</p>
     </div>
     <div class="operation-tabs" role="tablist" aria-label="Registry operations">
-      <button class="operation-tab active" type="button" data-operation="event">Record event</button>
-      <button class="operation-tab" type="button" data-operation="proposal">Add proposal</button>
-      <button class="operation-tab" type="button" data-operation="actor">Add actor</button>
+      <button class="operation-tab active" id="tab-event" role="tab" aria-selected="true" aria-controls="panel-event" type="button" data-operation="event">Record event</button>
+      <button class="operation-tab" id="tab-proposal" role="tab" aria-selected="false" aria-controls="panel-proposal" type="button" data-operation="proposal">Add proposal</button>
+      <button class="operation-tab" id="tab-actor" role="tab" aria-selected="false" aria-controls="panel-actor" type="button" data-operation="actor">Add actor</button>
     </div>
   </div>
 
-  <div class="operation-panel" data-panel="event">
+  <div class="operation-panel" id="panel-event" role="tabpanel" aria-labelledby="tab-event" data-panel="event">
     <form method="post" action="/events">
       <div class="form-row">
         <label>Proposal<select id="eventProposal" name="proposalId" required>{{range .Proposals}}<option value="{{.Proposal.ID}}" data-allowed="{{.Allowed}}">{{.Proposal.Title}}</option>{{end}}</select></label>
         <label>Status<select id="eventStatus" name="status" required><option value="acknowledged">Acknowledged</option><option value="accepted">Accepted</option><option value="modified">Modified</option><option value="rejected">Rejected</option><option value="budgeted">Budgeted</option><option value="implementation_started">Implementation started</option><option value="stalled">Stalled</option><option value="implemented">Implemented</option><option value="evaluated">Evaluated</option><option value="withdrawn">Withdrawn</option></select></label>
       </div>
+      <p class="form-hint" id="transitionHint"></p>
       <label>Actor<select name="actorId" required>{{range .Registry.Actors}}<option value="{{.ID}}">{{.Name}} · {{.Role}}</option>{{end}}</select></label>
       <label>Public rationale<textarea name="rationale" required placeholder="State the official reason and what happens next"></textarea></label>
       <div class="form-row">
         <label>Implementation deadline<input name="implementationDeadline" type="datetime-local"></label>
-        <label>Cost estimate<input name="costEstimate" placeholder="Optional public cost estimate"></label>
+        <label>Event time<input name="occurredAt" type="datetime-local"></label>
       </div>
+      <label>Cost estimate<input name="costEstimate" placeholder="Optional public cost estimate"></label>
       <label>Modification summary<input name="modificationSummary" placeholder="Required when status is modified"></label>
+      <p class="form-hint">Evidence is required for budgeted, implemented, and evaluated claims.</p>
       <div class="form-row">
-        <label>Evidence label<input name="evidenceLabel" placeholder="Council minutes, budget line, evaluation"></label>
-        <label>Evidence URL<input name="evidenceUrl" type="url" placeholder="https://"></label>
+        <label>Evidence label<input id="evidenceLabel" name="evidenceLabel" placeholder="Council minutes, budget line, evaluation"></label>
+        <label>Evidence URL<input id="evidenceUrl" name="evidenceUrl" type="url" placeholder="https://"></label>
       </div>
       <button id="eventSubmit" type="submit">Record event</button>
     </form>
   </div>
 
-  <div class="operation-panel" data-panel="proposal" hidden>
+  <div class="operation-panel" id="panel-proposal" role="tabpanel" aria-labelledby="tab-proposal" data-panel="proposal" hidden>
     <form method="post" action="/proposals">
       <label>Title<input name="title" required maxlength="160" placeholder="Short public title"></label>
       <label>Summary<textarea name="summary" required placeholder="Plain-language description of the proposal"></textarea></label>
       <label>Registering actor<select name="actorId" required>{{range .Registry.Actors}}<option value="{{.ID}}">{{.Name}} · {{.Role}}</option>{{end}}</select></label>
       <div class="form-row">
+        <label>Submission time<input name="submittedAt" type="datetime-local"></label>
         <label>Source process<input name="sourceProcess" required placeholder="Participatory budgeting, citizens assembly"></label>
-        <label>Topics<input name="topics" placeholder="transport, housing, care"></label>
       </div>
+      <label>Topics<input name="topics" placeholder="transport, housing, care"></label>
       <button type="submit">Create proposal</button>
     </form>
   </div>
 
-  <div class="operation-panel" data-panel="actor" hidden>
+  <div class="operation-panel" id="panel-actor" role="tabpanel" aria-labelledby="tab-actor" data-panel="actor" hidden>
     <form method="post" action="/actors">
       <div class="form-row">
         <label>Name<input name="name" required maxlength="120" placeholder="Office, department, or authorized body"></label>
@@ -472,7 +491,8 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
     <span class="status{{if .State.Overdue}} overdue{{end}}">{{statusLabel .State.Status}}{{if .State.Overdue}} · overdue{{end}}</span>
   </div>
   <p class="summary-text">{{.Proposal.Summary}}</p>
-  <p class="meta">{{.Proposal.SourceProcess}}</p>
+  <p class="meta">{{.Proposal.SourceProcess}}{{if .Proposal.Topics}} · {{joinStrings .Proposal.Topics}}{{end}}</p>
+  {{if .Proposal.EvidenceRefs}}<div class="evidence proposal-evidence">{{range .Proposal.EvidenceRefs}}<a href="{{.URL}}">{{.Label}}</a>{{end}}</div>{{end}}
   <ol class="timeline">
   {{range .Events}}
     <li class="event">
@@ -574,7 +594,10 @@ const operationTabs = [...document.querySelectorAll('.operation-tab')];
 const operationPanels = [...document.querySelectorAll('.operation-panel')];
 operationTabs.forEach((tab) => {
   tab.addEventListener('click', () => {
-    operationTabs.forEach((item) => item.classList.toggle('active', item === tab));
+    operationTabs.forEach((item) => {
+      item.classList.toggle('active', item === tab);
+      item.setAttribute('aria-selected', String(item === tab));
+    });
     operationPanels.forEach((panel) => { panel.hidden = panel.dataset.panel !== tab.dataset.operation; });
   });
 });
@@ -584,6 +607,8 @@ const eventSubmit = document.getElementById('eventSubmit');
 function updateAllowedStatuses() {
   const selected = eventProposal.selectedOptions[0];
   const allowed = selected ? selected.dataset.allowed.split(',').filter(Boolean) : [];
+  const transitionHint = document.getElementById('transitionHint');
+  transitionHint.textContent = allowed.length === 0 ? 'This proposal is in a terminal state. No further lifecycle transitions are available.' : '';
   let firstAllowed = null;
   [...eventStatus.options].forEach((option) => {
     const isAllowed = allowed.includes(option.value);
@@ -595,7 +620,16 @@ function updateAllowedStatuses() {
   eventSubmit.disabled = allowed.length === 0;
 }
 eventProposal.addEventListener('change', updateAllowedStatuses);
+const evidenceLabelInput = document.getElementById('evidenceLabel');
+const evidenceUrlInput = document.getElementById('evidenceUrl');
+function updateEvidenceRequirement() {
+  const required = ['budgeted', 'implemented', 'evaluated'].includes(eventStatus.value);
+  evidenceLabelInput.required = required;
+  evidenceUrlInput.required = required;
+}
+eventStatus.addEventListener('change', updateEvidenceRequirement);
 updateAllowedStatuses();
+updateEvidenceRequirement();
 </script>
 </body>
 </html>`
@@ -615,6 +649,7 @@ func Dashboard(r lifecycle.Registry, now time.Time) ([]byte, error) {
 		"statusLabel": statusLabel,
 		"eventDate":   eventDate,
 		"eventTime":   eventTime,
+		"joinStrings": joinStrings,
 	}
 	tpl, err := template.New("page").Funcs(functions).Parse(pageTemplate)
 	if err != nil {

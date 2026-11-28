@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"sort"
 	"time"
 )
 
@@ -87,6 +86,10 @@ var transitions = map[Status][]Status{
 	Stalled: {ImplementationStarted, Rejected, Withdrawn}, Implemented: {Evaluated}, Rejected: {}, Evaluated: {}, Withdrawn: {},
 }
 
+func evidenceRequired(status Status) bool {
+	return status == Budgeted || status == Implemented || status == Evaluated
+}
+
 func validEvidenceRef(ref EvidenceRef) bool {
 	if ref.Label == "" || ref.URL == "" {
 		return false
@@ -103,7 +106,6 @@ func ProposalEvents(r Registry, proposalID string) []Event {
 			out = append(out, event)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].OccurredAt < out[j].OccurredAt })
 	return out
 }
 func payload(e Event) ([]byte, error) {
@@ -148,8 +150,18 @@ func AppendEvent(r Registry, input Event) (Event, error) {
 	if !validTime(input.OccurredAt) {
 		return Event{}, errors.New("invalid occurredAt timestamp")
 	}
+	if len(events) > 0 {
+		latest, _ := time.Parse(time.RFC3339, events[len(events)-1].OccurredAt)
+		occurred, _ := time.Parse(time.RFC3339, input.OccurredAt)
+		if occurred.Before(latest) {
+			return Event{}, errors.New("occurredAt cannot be earlier than the latest lifecycle event")
+		}
+	}
 	if input.Status == Modified && input.ModificationSummary == "" {
 		return Event{}, errors.New("modified events require a modification summary")
+	}
+	if evidenceRequired(input.Status) && len(input.EvidenceRefs) == 0 {
+		return Event{}, fmt.Errorf("%s events require at least one evidence reference", input.Status)
 	}
 	actorFound := false
 	for _, actor := range r.Actors {
@@ -266,6 +278,9 @@ func Validate(r Registry) error {
 		if event.Status == Modified && event.ModificationSummary == "" {
 			return fmt.Errorf("event %s requires a modification summary", event.ID)
 		}
+		if evidenceRequired(event.Status) && len(event.EvidenceRefs) == 0 {
+			return fmt.Errorf("event %s requires evidence for status %s", event.ID, event.Status)
+		}
 		if event.Hash != HashEvent(event) {
 			return fmt.Errorf("event %s hash mismatch", event.ID)
 		}
@@ -289,6 +304,13 @@ func Validate(r Registry) error {
 			}
 			if !allowed {
 				return fmt.Errorf("event %s invalid transition from %s to %s", event.ID, current, event.Status)
+			}
+			if index > 0 {
+				priorTime, _ := time.Parse(time.RFC3339, chain[index-1].OccurredAt)
+				eventTime, _ := time.Parse(time.RFC3339, event.OccurredAt)
+				if eventTime.Before(priorTime) {
+					return fmt.Errorf("event %s is earlier than the previous lifecycle event", event.ID)
+				}
 			}
 			previous = event.Hash
 			current = event.Status

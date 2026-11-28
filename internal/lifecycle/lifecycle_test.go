@@ -44,11 +44,42 @@ func TestModifiedRequiresSummary(t *testing.T) {
 	}
 }
 
+func TestBackwardEventIsRejected(t *testing.T) {
+	r := testRegistry(t)
+	_, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-01-01T12:00:00Z", ActorID: "clerk", Rationale: "Accepted before acknowledgment."})
+	if err == nil {
+		t.Fatal("expected backward-dated event to be rejected")
+	}
+}
+
 func TestInvalidTransition(t *testing.T) {
 	r := testRegistry(t)
 	_, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Implemented, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Skip."})
 	if err == nil {
 		t.Fatal("expected invalid transition")
+	}
+}
+
+func TestEvidenceRequiredForImplementationClaim(t *testing.T) {
+	r := testRegistry(t)
+	accepted, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Accepted."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Events = append(r.Events, accepted)
+	budgeted, err := AppendEvent(r, Event{ID: "e3", ProposalID: "p1", Status: Budgeted, OccurredAt: "2026-01-04T00:00:00Z", ActorID: "clerk", Rationale: "Budgeted.", EvidenceRefs: []EvidenceRef{{Label: "Budget", URL: "https://example.org/budget"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Events = append(r.Events, budgeted)
+	started, err := AppendEvent(r, Event{ID: "e4", ProposalID: "p1", Status: ImplementationStarted, OccurredAt: "2026-01-05T00:00:00Z", ActorID: "clerk", Rationale: "Started."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Events = append(r.Events, started)
+	_, err = AppendEvent(r, Event{ID: "e5", ProposalID: "p1", Status: Implemented, OccurredAt: "2026-01-06T00:00:00Z", ActorID: "clerk", Rationale: "Implemented."})
+	if err == nil {
+		t.Fatal("expected implementation claim without evidence to be rejected")
 	}
 }
 

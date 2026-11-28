@@ -10,9 +10,11 @@ The registry separates three questions that are often collapsed:
 
 A proposal can be accepted sincerely, accepted symbolically, modified into something weaker, budgeted but never implemented, implemented partially, or implemented and evaluated. The lifecycle therefore preserves modification, budget, implementation, and evaluation as distinct public facts.
 
+Lifecycle events must be chronological within each proposal. Backfilled historical entries should therefore be imported in occurrence order.
+
 ## Evidence model
 
-Every lifecycle event requires a public rationale and may include evidence references. Evidence should be concrete: resolutions, minutes, budgets, procurement records, implementation photographs or inspection reports only when privacy-safe, independent evaluations, and participant follow-up records.
+Every lifecycle event requires a public rationale. Evidence references are optional for low-stakes administrative transitions but required for `budgeted`, `implemented`, and `evaluated` claims. Evidence should be concrete: resolutions, minutes, budgets, procurement records, implementation photographs or inspection reports only when privacy-safe, independent evaluations, and participant follow-up records.
 
 Textual congruence alone is insufficient. Authorities may already support a proposal or may adopt only convenient language. Evaluation should compare prior policy, cost, scope, timing, distributive effect, and participant judgment.
 
