@@ -1,0 +1,226 @@
+package lifecycle
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+)
+
+type Status string
+
+const (
+	Proposed              Status = "proposed"
+	Acknowledged          Status = "acknowledged"
+	Accepted              Status = "accepted"
+	Modified              Status = "modified"
+	Rejected              Status = "rejected"
+	Budgeted              Status = "budgeted"
+	ImplementationStarted Status = "implementation_started"
+	Stalled               Status = "stalled"
+	Implemented           Status = "implemented"
+	Evaluated             Status = "evaluated"
+	Withdrawn             Status = "withdrawn"
+)
+
+type Actor struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Role          string `json:"role"`
+	PublicContact string `json:"publicContact,omitempty"`
+}
+type EvidenceRef struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+type Proposal struct {
+	ID            string        `json:"id"`
+	Title         string        `json:"title"`
+	Summary       string        `json:"summary"`
+	SourceProcess string        `json:"sourceProcess"`
+	SubmittedAt   string        `json:"submittedAt"`
+	Topics        []string      `json:"topics"`
+	EvidenceRefs  []EvidenceRef `json:"evidenceRefs"`
+}
+type Event struct {
+	ID                     string        `json:"id"`
+	ProposalID             string        `json:"proposalId"`
+	Status                 Status        `json:"status"`
+	OccurredAt             string        `json:"occurredAt"`
+	ActorID                string        `json:"actorId"`
+	Rationale              string        `json:"rationale"`
+	EvidenceRefs           []EvidenceRef `json:"evidenceRefs"`
+	ImplementationDeadline string        `json:"implementationDeadline,omitempty"`
+	CostEstimate           string        `json:"costEstimate,omitempty"`
+	ModificationSummary    string        `json:"modificationSummary,omitempty"`
+	PreviousHash           string        `json:"previousHash"`
+	Hash                   string        `json:"hash"`
+}
+type Registry struct {
+	SchemaVersion string     `json:"schemaVersion"`
+	Jurisdiction  string     `json:"jurisdiction"`
+	PublicBody    string     `json:"publicBody"`
+	Actors        []Actor    `json:"actors"`
+	Proposals     []Proposal `json:"proposals"`
+	Events        []Event    `json:"events"`
+}
+type State struct {
+	ProposalID string
+	Status     Status
+	Deadline   string
+	Overdue    bool
+}
+type Summary struct {
+	TotalProposals, OverdueCount int
+	ByStatus                     map[Status]int
+	ImplementationRate           float64
+}
+
+var transitions = map[Status][]Status{
+	Proposed: {Acknowledged, Withdrawn}, Acknowledged: {Accepted, Modified, Rejected, Withdrawn},
+	Accepted: {Budgeted, ImplementationStarted, Stalled, Withdrawn}, Modified: {Accepted, Budgeted, ImplementationStarted, Stalled, Withdrawn},
+	Budgeted: {ImplementationStarted, Stalled, Withdrawn}, ImplementationStarted: {Implemented, Stalled},
+	Stalled: {ImplementationStarted, Rejected, Withdrawn}, Implemented: {Evaluated}, Rejected: {}, Evaluated: {}, Withdrawn: {},
+}
+
+func validTime(value string) bool { _, err := time.Parse(time.RFC3339, value); return err == nil }
+func ProposalEvents(r Registry, proposalID string) []Event {
+	out := make([]Event, 0)
+	for _, event := range r.Events {
+		if event.ProposalID == proposalID {
+			out = append(out, event)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].OccurredAt < out[j].OccurredAt })
+	return out
+}
+func payload(e Event) ([]byte, error) {
+	e.Hash = ""
+	return json.Marshal(e)
+}
+func HashEvent(e Event) string {
+	data, _ := payload(e)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+func AppendEvent(r Registry, input Event) (Event, error) {
+	events := ProposalEvents(r, input.ProposalID)
+	current := Proposed
+	previous := "GENESIS"
+	if len(events) > 0 {
+		current = events[len(events)-1].Status
+		previous = events[len(events)-1].Hash
+	}
+	allowed := false
+	for _, status := range transitions[current] {
+		if status == input.Status {
+			allowed = true
+		}
+	}
+	if !allowed {
+		return Event{}, fmt.Errorf("invalid transition from %s to %s", current, input.Status)
+	}
+	if !validTime(input.OccurredAt) {
+		return Event{}, errors.New("invalid occurredAt timestamp")
+	}
+	actorFound := false
+	for _, actor := range r.Actors {
+		if actor.ID == input.ActorID {
+			actorFound = true
+		}
+	}
+	if !actorFound {
+		return Event{}, fmt.Errorf("unknown actor %s", input.ActorID)
+	}
+	input.PreviousHash = previous
+	input.Hash = HashEvent(input)
+	return input, nil
+}
+func DeriveState(r Registry, proposalID string, now time.Time) State {
+	events := ProposalEvents(r, proposalID)
+	state := State{ProposalID: proposalID, Status: Proposed}
+	if len(events) == 0 {
+		return state
+	}
+	last := events[len(events)-1]
+	state.Status = last.Status
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].ImplementationDeadline != "" {
+			state.Deadline = events[i].ImplementationDeadline
+			break
+		}
+	}
+	active := map[Status]bool{Accepted: true, Modified: true, Budgeted: true, ImplementationStarted: true, Stalled: true}
+	deadline, err := time.Parse(time.RFC3339, state.Deadline)
+	state.Overdue = active[last.Status] && err == nil && deadline.Before(now)
+	return state
+}
+func Summarize(r Registry, now time.Time) Summary {
+	out := Summary{ByStatus: map[Status]int{}}
+	completed := 0
+	for _, proposal := range r.Proposals {
+		state := DeriveState(r, proposal.ID, now)
+		out.TotalProposals++
+		out.ByStatus[state.Status]++
+		if state.Overdue {
+			out.OverdueCount++
+		}
+		if state.Status == Implemented || state.Status == Evaluated {
+			completed++
+		}
+	}
+	if out.TotalProposals > 0 {
+		out.ImplementationRate = float64(completed) / float64(out.TotalProposals)
+	}
+	return out
+}
+func Validate(r Registry) error {
+	if r.SchemaVersion != "0.1.0" {
+		return errors.New("schemaVersion must be 0.1.0")
+	}
+	if r.Jurisdiction == "" || r.PublicBody == "" {
+		return errors.New("jurisdiction and publicBody are required")
+	}
+	seen := map[string]bool{}
+	for _, proposal := range r.Proposals {
+		if proposal.ID == "" || seen[proposal.ID] {
+			return fmt.Errorf("missing or duplicate proposal id %q", proposal.ID)
+		}
+		seen[proposal.ID] = true
+	}
+	for _, event := range r.Events {
+		if event.ID == "" || event.ProposalID == "" || event.ActorID == "" || event.Rationale == "" {
+			return fmt.Errorf("event %s is incomplete", event.ID)
+		}
+		if event.Hash != HashEvent(event) {
+			return fmt.Errorf("event %s hash mismatch", event.ID)
+		}
+	}
+	for _, proposal := range r.Proposals {
+		events := ProposalEvents(r, proposal.ID)
+		previous := "GENESIS"
+		current := Proposed
+		for i, event := range events {
+			if event.PreviousHash != previous {
+				return fmt.Errorf("event %s chain mismatch", event.ID)
+			}
+			if i > 0 {
+				ok := false
+				for _, s := range transitions[current] {
+					if s == event.Status {
+						ok = true
+					}
+				}
+				if !ok {
+					return fmt.Errorf("event %s invalid transition", event.ID)
+				}
+			}
+			previous = event.Hash
+			current = event.Status
+		}
+	}
+	return nil
+}

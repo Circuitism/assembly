@@ -1,0 +1,145 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/Circuitism/assembly-implementation-tracker/internal/lifecycle"
+	"github.com/Circuitism/assembly-implementation-tracker/internal/render"
+)
+
+func usage() {
+	fmt.Fprintln(os.Stderr, `Usage:
+  tracker init <output.json>
+  tracker validate <registry.json>
+  tracker summarize <registry.json>
+  tracker render <registry.json> <output.html>
+  tracker append <registry.json> <event.json>
+  tracker template <event-output.json>
+  tracker publish <registry.json> <output-dir>`)
+}
+
+func sample() lifecycle.Registry {
+	r := lifecycle.Registry{SchemaVersion: "0.1.0", Jurisdiction: "Example City", PublicBody: "Example City Council", Actors: []lifecycle.Actor{{ID: "clerk-001", Name: "Office of the City Clerk", Role: "registry steward"}}, Proposals: []lifecycle.Proposal{{ID: "pb-2026-001", Title: "Protected crossings near elementary schools", Summary: "Install raised crossings, lighting, and curb extensions near high-risk elementary school routes.", SourceProcess: "2026 Participatory Budget", SubmittedAt: "2026-03-15T00:00:00Z", Topics: []string{"transport", "safety"}, EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Proposal record", URL: "https://example.org/proposals/pb-2026-001"}}}}}
+	for _, input := range []lifecycle.Event{
+		{ID: "evt-001", ProposalID: "pb-2026-001", Status: lifecycle.Acknowledged, OccurredAt: "2026-03-29T00:00:00Z", ActorID: "clerk-001", Rationale: "The authority publicly acknowledged receipt.", EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Acknowledgment", URL: "https://example.org/responses/pb-2026-001"}}},
+		{ID: "evt-002", ProposalID: "pb-2026-001", Status: lifecycle.Accepted, OccurredAt: "2026-05-10T00:00:00Z", ActorID: "clerk-001", Rationale: "The authority accepted the proposal subject to final engineering design.", ImplementationDeadline: "2027-05-10T00:00:00Z", CostEstimate: "$420,000 planning estimate"},
+	} {
+		event, err := lifecycle.AppendEvent(r, input)
+		if err != nil {
+			panic(err)
+		}
+		r.Events = append(r.Events, event)
+	}
+	return r
+}
+
+func load(path string) (lifecycle.Registry, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return lifecycle.Registry{}, err
+	}
+	var registry lifecycle.Registry
+	if err := json.Unmarshal(data, &registry); err != nil {
+		return registry, err
+	}
+	return registry, lifecycle.Validate(registry)
+}
+func writeJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0644)
+}
+
+func main() {
+	if len(os.Args) < 3 {
+		usage()
+		os.Exit(1)
+	}
+	command, path := os.Args[1], os.Args[2]
+	switch command {
+	case "init":
+		if err := writeJSON(path, sample()); err != nil {
+			fatal(err)
+		}
+	case "validate":
+		if _, err := load(path); err != nil {
+			fatal(err)
+		}
+		fmt.Println("Registry validation passed.")
+	case "summarize":
+		registry, err := load(path)
+		if err != nil {
+			fatal(err)
+		}
+		out, _ := json.MarshalIndent(lifecycle.Summarize(registry, time.Now().UTC()), "", "  ")
+		fmt.Println(string(out))
+	case "render", "publish":
+		if len(os.Args) < 4 {
+			usage()
+			os.Exit(1)
+		}
+		registry, err := load(path)
+		if err != nil {
+			fatal(err)
+		}
+		html, err := render.Dashboard(registry, time.Now().UTC())
+		if err != nil {
+			fatal(err)
+		}
+		if command == "render" {
+			err = os.WriteFile(os.Args[3], html, 0644)
+		} else {
+			err = os.MkdirAll(os.Args[3], 0755)
+			if err == nil {
+				err = os.WriteFile(filepath.Join(os.Args[3], "index.html"), html, 0644)
+			}
+			if err == nil {
+				err = writeJSON(filepath.Join(os.Args[3], "registry.json"), registry)
+			}
+		}
+		if err != nil {
+			fatal(err)
+		}
+	case "append":
+		if len(os.Args) < 4 {
+			usage()
+			os.Exit(1)
+		}
+		registry, err := load(path)
+		if err != nil {
+			fatal(err)
+		}
+		data, err := os.ReadFile(os.Args[3])
+		if err != nil {
+			fatal(err)
+		}
+		var input lifecycle.Event
+		if err := json.Unmarshal(data, &input); err != nil {
+			fatal(err)
+		}
+		event, err := lifecycle.AppendEvent(registry, input)
+		if err != nil {
+			fatal(err)
+		}
+		registry.Events = append(registry.Events, event)
+		if err := writeJSON(path, registry); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("Appended event %s\n", event.ID)
+	case "template":
+		input := lifecycle.Event{ID: "evt-000", ProposalID: "proposal-id", Status: lifecycle.Acknowledged, OccurredAt: time.Now().UTC().Format(time.RFC3339), ActorID: "actor-id", Rationale: "Public explanation of this lifecycle transition.", EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Evidence label", URL: "https://example.org/evidence"}}}
+		if err := writeJSON(path, input); err != nil {
+			fatal(err)
+		}
+	default:
+		usage()
+		os.Exit(1)
+	}
+}
+func fatal(err error) { fmt.Fprintln(os.Stderr, err); os.Exit(1) }

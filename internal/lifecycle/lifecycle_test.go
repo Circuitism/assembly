@@ -1,0 +1,45 @@
+package lifecycle
+
+import (
+	"testing"
+	"time"
+)
+
+func testRegistry(t *testing.T) Registry {
+	t.Helper()
+	r := Registry{SchemaVersion: "0.1.0", Jurisdiction: "Example City", PublicBody: "Example Council", Actors: []Actor{{ID: "clerk", Name: "Clerk", Role: "steward"}}, Proposals: []Proposal{{ID: "p1", Title: "Crossings", Summary: "Safe crossings", SourceProcess: "PB", SubmittedAt: "2026-01-01T00:00:00Z"}}}
+	e, err := AppendEvent(r, Event{ID: "e1", ProposalID: "p1", Status: Acknowledged, OccurredAt: "2026-01-02T00:00:00Z", ActorID: "clerk", Rationale: "Received."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Events = append(r.Events, e)
+	return r
+}
+
+func TestLifecycleValidation(t *testing.T) {
+	r := testRegistry(t)
+	if err := Validate(r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInvalidTransition(t *testing.T) {
+	r := testRegistry(t)
+	_, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Implemented, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Skip."})
+	if err == nil {
+		t.Fatal("expected invalid transition")
+	}
+}
+
+func TestOverdue(t *testing.T) {
+	r := testRegistry(t)
+	e, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Accepted.", ImplementationDeadline: "2026-02-01T00:00:00Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Events = append(r.Events, e)
+	now, _ := time.Parse(time.RFC3339, "2026-03-01T00:00:00Z")
+	if !DeriveState(r, "p1", now).Overdue {
+		t.Fatal("expected overdue state")
+	}
+}

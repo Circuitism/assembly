@@ -36,53 +36,54 @@ Terminal states are `implemented` after evaluation, `evaluated`, `rejected`, and
 
 ## Quick start
 
+Go is now the canonical implementation. The TypeScript implementation remains in the repository as an early prototype/reference.
+
 ```bash
-npm install
-npm test
-npm run sample
-npm run validate
+go test ./...
+go run ./cmd/tracker init data/sample-registry.json
+go run ./cmd/tracker validate data/sample-registry.json
 ```
 
 Create a sample registry:
 
 ```bash
-node dist/src/cli.js init data/sample-registry.json
+go run ./cmd/tracker init data/sample-registry.json
 ```
 
 Validate it:
 
 ```bash
-node dist/src/cli.js validate data/sample-registry.json
+go run ./cmd/tracker validate data/sample-registry.json
 ```
 
 Append a lifecycle event:
 
 ```bash
-node dist/src/cli.js append data/sample-registry.json data/example-event.json
+go run ./cmd/tracker append data/sample-registry.json data/example-event.json
 ```
 
 Render the public dashboard:
 
 ```bash
-node dist/src/cli.js render data/sample-registry.json dashboard.html
+go run ./cmd/tracker render data/sample-registry.json dashboard.html
 ```
 
 Create an event-input template:
 
 ```bash
-node dist/src/cli.js template event.json
+go run ./cmd/tracker template event.json
 ```
 
 Publish a static public tracker directory containing `index.html` and `registry.json`:
 
 ```bash
-node dist/src/cli.js publish data/sample-registry.json public
+go run ./cmd/tracker publish data/sample-registry.json public
 ```
 
 Summarize it:
 
 ```bash
-node dist/src/cli.js summarize data/sample-registry.json
+go run ./cmd/tracker summarize data/sample-registry.json
 ```
 
 The generated dashboard is deliberately minimal: gray tones, no decorative iconography, automatic light/dark mode with manual switching, centered responsive layout, status filtering, and no unnecessary visual chrome.
@@ -112,10 +113,13 @@ This is an initial protocol core, not a production government platform. The next
 ## Repository layout
 
 ```text
-src/       strict TypeScript protocol core and CLI
-test/      node:test lifecycle and validation tests
-data/      generated sample registry
-docs/      protocol notes and implementation guidance
+cmd/tracker/        Go CLI entrypoint
+internal/lifecycle/ lifecycle state machine, hashing, validation, summaries
+internal/render/    minimalist static dashboard renderer
+src/                original TypeScript prototype
+test/               original TypeScript prototype tests
+data/               generated sample registry and event examples
+docs/               protocol notes and implementation guidance
 ```
 
 ## License
