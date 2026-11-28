@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -19,7 +20,8 @@ func usage() {
   tracker render <registry.json> <output.html>
   tracker append <registry.json> <event.json>
   tracker template <event-output.json>
-  tracker publish <registry.json> <output-dir>`)
+  tracker publish <registry.json> <output-dir>
+  tracker serve <registry.json> <address>`)
 }
 
 func sample() lifecycle.Registry {
@@ -54,6 +56,39 @@ func writeJSON(path string, value any) error {
 		return err
 	}
 	return os.WriteFile(path, append(data, '\n'), 0644)
+}
+
+func serve(path, address string) error {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		registry, err := load(path)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if r.URL.Path == "/registry.json" {
+			data, err := json.MarshalIndent(registry, "", "  ")
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(data)
+			return
+		}
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		html, err := render.Dashboard(registry, time.Now().UTC())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(html)
+	}
+	fmt.Printf("Serving %s at http://%s\n", path, address)
+	return http.ListenAndServe(address, http.HandlerFunc(handler))
 }
 
 func main() {
@@ -135,6 +170,14 @@ func main() {
 	case "template":
 		input := lifecycle.Event{ID: "evt-000", ProposalID: "proposal-id", Status: lifecycle.Acknowledged, OccurredAt: time.Now().UTC().Format(time.RFC3339), ActorID: "actor-id", Rationale: "Public explanation of this lifecycle transition.", EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Evidence label", URL: "https://example.org/evidence"}}}
 		if err := writeJSON(path, input); err != nil {
+			fatal(err)
+		}
+	case "serve":
+		if len(os.Args) < 4 {
+			usage()
+			os.Exit(1)
+		}
+		if err := serve(path, os.Args[3]); err != nil {
 			fatal(err)
 		}
 	default:
