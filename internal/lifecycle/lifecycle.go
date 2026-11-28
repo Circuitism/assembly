@@ -224,3 +224,17 @@ func Validate(r Registry) error {
 	}
 	return nil
 }
+
+func AllowedTransitions(status Status) []Status {
+	out := make([]Status, len(transitions[status]))
+	copy(out, transitions[status])
+	return out
+}
+
+func CurrentStatus(registry Registry, proposalID string) Status {
+	events := ProposalEvents(registry, proposalID)
+	if len(events) == 0 {
+		return Proposed
+	}
+	return events[len(events)-1].Status
+}

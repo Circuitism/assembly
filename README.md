@@ -80,6 +80,18 @@ Publish a static public tracker directory containing `index.html` and `registry.
 go run ./cmd/tracker publish data/sample-registry.json public
 ```
 
+Start a guided event-entry session:
+
+```bash
+go run ./cmd/tracker new-event data/sample-registry.json
+```
+
+Serve the tracker locally with live registry reloads:
+
+```bash
+go run ./cmd/tracker serve data/sample-registry.json localhost:8080
+```
+
 Summarize it:
 
 ```bash

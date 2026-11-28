@@ -21,7 +21,8 @@ func usage() {
   tracker append <registry.json> <event.json>
   tracker template <event-output.json>
   tracker publish <registry.json> <output-dir>
-  tracker serve <registry.json> <address>`)
+  tracker serve <registry.json> <address>
+  tracker new-event <registry.json>`)
 }
 
 func sample() lifecycle.Registry {
@@ -170,6 +171,10 @@ func main() {
 	case "template":
 		input := lifecycle.Event{ID: "evt-000", ProposalID: "proposal-id", Status: lifecycle.Acknowledged, OccurredAt: time.Now().UTC().Format(time.RFC3339), ActorID: "actor-id", Rationale: "Public explanation of this lifecycle transition.", EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Evidence label", URL: "https://example.org/evidence"}}}
 		if err := writeJSON(path, input); err != nil {
+			fatal(err)
+		}
+	case "new-event":
+		if err := appendGuidedEvent(path, os.Stdin, os.Stdout); err != nil {
 			fatal(err)
 		}
 	case "serve":
