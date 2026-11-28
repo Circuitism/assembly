@@ -67,6 +67,18 @@ Render the public dashboard:
 node dist/src/cli.js render data/sample-registry.json dashboard.html
 ```
 
+Create an event-input template:
+
+```bash
+node dist/src/cli.js template event.json
+```
+
+Publish a static public tracker directory containing `index.html` and `registry.json`:
+
+```bash
+node dist/src/cli.js publish data/sample-registry.json public
+```
+
 Summarize it:
 
 ```bash

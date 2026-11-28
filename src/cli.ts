@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createSampleRegistry } from './sample.js';
 import { appendLifecycleEvent } from './protocol.js';
 import { renderDashboard } from './render.js';
@@ -12,6 +13,8 @@ const usage = (): string => [
   '  tracker summarize <registry.json>',
   '  tracker render <registry.json> <output.html>',
   '  tracker append <registry.json> <event.json>',
+  '  tracker template <event-output.json>',
+  '  tracker publish <registry.json> <output-dir>',
 ].join('\n');
 
 const writeSample = ({ path }: { readonly path: string }): number => {
@@ -76,6 +79,37 @@ const appendFile = ({ registryPath, eventPath }: { readonly registryPath: string
   return 0;
 };
 
+const writeEventTemplate = ({ path }: { readonly path: string }): number => {
+  const template = {
+    id: 'evt-000',
+    proposalId: 'proposal-id',
+    status: 'acknowledged',
+    occurredAt: new Date().toISOString(),
+    actorId: 'actor-id',
+    rationale: 'Public explanation of this lifecycle transition.',
+    implementationDeadline: '',
+    costEstimate: '',
+    modificationSummary: '',
+    evidenceRefs: [{ label: 'Evidence label', url: 'https://example.org/evidence' }],
+  };
+  writeFileSync(path, `${JSON.stringify(template, null, 2)}\n`, 'utf8');
+  console.log(`Wrote event template to ${path}`);
+  return 0;
+};
+
+const publishFile = ({ registryPath, outputDir }: { readonly registryPath: string; readonly outputDir: string }): number => {
+  const result = loadRegistry({ path: registryPath });
+  if (!result.ok) {
+    console.error(result.error.message);
+    return 1;
+  }
+  mkdirSync(outputDir, { recursive: true });
+  writeFileSync(join(outputDir, 'registry.json'), `${JSON.stringify(result.value, null, 2)}\n`, 'utf8');
+  writeFileSync(join(outputDir, 'index.html'), renderDashboard({ registry: result.value, now: new Date().toISOString() }), 'utf8');
+  console.log(`Published static tracker to ${outputDir}`);
+  return 0;
+};
+
 export const runCli = ({ argv }: { readonly argv: readonly string[] }): number => {
   const [command, path, target] = argv;
   if (!command || !path) {
@@ -87,6 +121,8 @@ export const runCli = ({ argv }: { readonly argv: readonly string[] }): number =
   if (command === 'summarize') return summarizeFile({ path });
   if (command === 'render' && target) return renderFile({ registryPath: path, outputPath: target });
   if (command === 'append' && target) return appendFile({ registryPath: path, eventPath: target });
+  if (command === 'template') return writeEventTemplate({ path });
+  if (command === 'publish' && target) return publishFile({ registryPath: path, outputDir: target });
   console.error(usage());
   return 1;
 };
