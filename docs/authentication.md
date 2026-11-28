@@ -158,3 +158,15 @@ Audit logs should be append-only and independently exportable.
 5. signed event attestations;
 6. transparency-log or independent mirror verification;
 7. PostgreSQL row-level security for multi-jurisdiction deployments.
+
+## Current implementation boundary
+
+The Go server now separates public reads from writes:
+
+- `GET /` is public;
+- `GET /registry.json` is public;
+- `POST /api/events` requires a bearer token;
+- if `ASSEMBLY_DEV_WRITE_TOKEN` is unset, the write API is disabled;
+- writes are serialized with a server mutex before validation, hash-chain extension, and registry persistence.
+
+`ASSEMBLY_DEV_WRITE_TOKEN` is explicitly a local development boundary, not the production authentication model. Production deployments should replace it with OIDC/SAML or passkey-authenticated sessions, scoped role claims, short-lived tokens, and administrative audit logging.

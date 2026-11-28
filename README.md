@@ -92,6 +92,8 @@ Serve the tracker locally with live registry reloads:
 go run ./cmd/tracker serve data/sample-registry.json localhost:8080
 ```
 
+Public reads require no authentication. The write endpoint `POST /api/events` is disabled unless `ASSEMBLY_DEV_WRITE_TOKEN` is set for local development. This is a development boundary only; production authentication should use OIDC/SAML or passkeys with scoped role authorization.
+
 Summarize it:
 
 ```bash

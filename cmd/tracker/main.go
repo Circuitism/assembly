@@ -1,11 +1,14 @@
 package main
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/Circuitism/assembly/internal/lifecycle"
@@ -59,8 +62,58 @@ func writeJSON(path string, value any) error {
 	return os.WriteFile(path, append(data, '\n'), 0644)
 }
 
+func authorizedWrite(request *http.Request, token string) bool {
+	if token == "" {
+		return false
+	}
+	authorization := request.Header.Get("Authorization")
+	if !strings.HasPrefix(authorization, "Bearer ") {
+		return false
+	}
+	provided := strings.TrimSpace(strings.TrimPrefix(authorization, "Bearer "))
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(token)) == 1
+}
+
 func serve(path, address string) error {
+	var writeMutex sync.Mutex
+	writeToken := os.Getenv("ASSEMBLY_DEV_WRITE_TOKEN")
 	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/events" {
+			if !authorizedWrite(r, writeToken) {
+				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
+				return
+			}
+			var input lifecycle.Event
+			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+				http.Error(w, "invalid event JSON", http.StatusBadRequest)
+				return
+			}
+			writeMutex.Lock()
+			defer writeMutex.Unlock()
+			registry, err := load(path)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			event, err := lifecycle.AppendEvent(registry, input)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			registry.Events = append(registry.Events, event)
+			if err := writeJSON(path, registry); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(event)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		registry, err := load(path)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -89,6 +142,9 @@ func serve(path, address string) error {
 		_, _ = w.Write(html)
 	}
 	fmt.Printf("Serving %s at http://%s\n", path, address)
+	if writeToken == "" {
+		fmt.Println("Write API disabled; set ASSEMBLY_DEV_WRITE_TOKEN for local development writes.")
+	}
 	return http.ListenAndServe(address, http.HandlerFunc(handler))
 }
 
