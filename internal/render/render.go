@@ -3,6 +3,7 @@ package render
 import (
 	"bytes"
 	"html/template"
+	"strings"
 	"time"
 
 	"github.com/Circuitism/assembly/internal/lifecycle"
@@ -14,26 +15,359 @@ type page struct {
 	Percent   int
 	Proposals []proposalView
 }
+
 type proposalView struct {
 	Proposal lifecycle.Proposal
 	State    lifecycle.State
 	Events   []lifecycle.Event
 }
 
-const pageTemplate = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Registry.PublicBody}}</title><style>
-:root{color-scheme:light dark;--bg:#f4f4f4;--panel:#e9e9e9;--text:#171717;--muted:#666}[data-theme=light]{--bg:#f4f4f4;--panel:#e9e9e9;--text:#171717;--muted:#666}[data-theme=dark]{--bg:#111;--panel:#1d1d1d;--text:#eee;--muted:#aaa}@media(prefers-color-scheme:dark){:root{--bg:#111;--panel:#1d1d1d;--text:#eee;--muted:#aaa}}body{margin:0;min-height:100vh;display:flex;justify-content:center;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}main{width:min(920px,100%);padding:3rem 1rem}header{text-align:center}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:.7rem}.metric,.proposal{background:var(--panel);border-radius:8px;padding:1rem;margin-bottom:1rem}.metric{text-align:center}.muted{color:var(--muted)}button,select{font:inherit;color:inherit;background:var(--panel);border:0;border-radius:6px;padding:.45rem .7rem}.controls{display:flex;justify-content:center;gap:.6rem;margin-bottom:2rem}a{color:inherit}code{font-size:.75rem;word-break:break-all}
-</style></head><body><main><header><h1>{{.Registry.PublicBody}}</h1><p class="muted">{{.Registry.Jurisdiction}} implementation tracker</p></header><div class="controls"><select id="statusFilter" aria-label="Filter by status"><option value="all">all statuses</option><option value="accepted">accepted</option><option value="budgeted">budgeted</option><option value="implementation_started">implementation started</option><option value="implemented">implemented</option><option value="evaluated">evaluated</option></select><button id="themeToggle" type="button">switch theme</button></div><div class="metrics"><div class="metric"><strong>{{.Summary.TotalProposals}}</strong><br>proposals</div><div class="metric"><strong>{{.Summary.OverdueCount}}</strong><br>overdue</div><div class="metric"><strong>{{.Percent}}%</strong><br>implemented</div></div>{{range .Proposals}}<section class="proposal" data-status="{{.State.Status}}"><h2>{{.Proposal.Title}}</h2><p>{{.Proposal.Summary}}</p><p class="muted">{{.State.Status}}{{if .State.Overdue}} · overdue{{end}}</p><ol>{{range .Events}}<li><p class="muted">{{.OccurredAt}} · {{.Status}}</p><p>{{.Rationale}}</p>{{range .EvidenceRefs}}<a href="{{.URL}}">{{.Label}}</a>{{end}}<details><summary>integrity hash</summary><code>{{.Hash}}</code></details></li>{{end}}</ol></section>{{end}}<script>const root=document.documentElement,saved=localStorage.getItem("theme");if(saved)root.dataset.theme=saved;document.getElementById("themeToggle").onclick=()=>{const dark=(root.dataset.theme==="dark")||(!root.dataset.theme&&matchMedia("(prefers-color-scheme: dark)").matches);root.dataset.theme=dark?"light":"dark";localStorage.setItem("theme",root.dataset.theme)};document.getElementById("statusFilter").onchange=(event)=>{document.querySelectorAll(".proposal").forEach((item)=>{item.hidden=event.target.value!=="all"&&item.dataset.status!==event.target.value})};</script></main></body></html>`
+func statusLabel(status lifecycle.Status) string {
+	return strings.ReplaceAll(string(status), "_", " ")
+}
+
+func eventDate(value string) string {
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return value
+	}
+	return parsed.Format("2 Jan 2006")
+}
+
+func eventTime(value string) string {
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return ""
+	}
+	return parsed.Format("15:04 UTC")
+}
+
+const pageTemplate = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Registry.PublicBody}} · Assembly</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --background: #f5f5f4;
+  --surface: #ffffff;
+  --surface-soft: #ececea;
+  --text: #181818;
+  --muted: #6f6f6c;
+  --faint: #a6a6a2;
+  --inverse: #f8f8f7;
+  --inverse-text: #171717;
+  --focus: #555553;
+}
+[data-theme="dark"] {
+  --background: #111111;
+  --surface: #1b1b1b;
+  --surface-soft: #282828;
+  --text: #efefed;
+  --muted: #a3a3a0;
+  --faint: #686866;
+  --inverse: #eeeeec;
+  --inverse-text: #141414;
+  --focus: #b9b9b5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: #111111;
+    --surface: #1b1b1b;
+    --surface-soft: #282828;
+    --text: #efefed;
+    --muted: #a3a3a0;
+    --faint: #686866;
+    --inverse: #eeeeec;
+    --inverse-text: #141414;
+    --focus: #b9b9b5;
+  }
+}
+* { box-sizing: border-box; }
+html { min-height: 100%; background: var(--background); }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  background: var(--background);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
+}
+main { width: min(1080px, 100%); padding: 40px 20px 72px; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--muted); }
+button, input, select {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 15px;
+  outline: none;
+}
+button { cursor: pointer; }
+button:hover, select:hover { filter: brightness(0.96); }
+input { min-width: min(320px, 100%); }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.header {
+  min-height: 31vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  margin-bottom: 32px;
+}
+.eyebrow {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+h1 {
+  max-width: 820px;
+  margin: 0;
+  font-size: clamp(2.1rem, 6vw, 4.4rem);
+  line-height: 0.98;
+  letter-spacing: -0.055em;
+  font-weight: 650;
+}
+.subtitle {
+  max-width: 660px;
+  margin: 0;
+  color: var(--muted);
+  font-size: clamp(1rem, 2vw, 1.15rem);
+}
+.controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 34px;
+}
+.metric {
+  padding: 22px 18px;
+  background: var(--surface);
+  border-radius: 20px;
+  text-align: center;
+}
+.metric strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: clamp(1.8rem, 4vw, 3rem);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-weight: 620;
+}
+.metric span { color: var(--muted); font-size: 0.92rem; }
+.proposal {
+  margin-bottom: 16px;
+  padding: clamp(22px, 4vw, 36px);
+  background: var(--surface);
+  border-radius: 24px;
+}
+.proposal-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 20px;
+  margin-bottom: 14px;
+}
+h2 {
+  margin: 0;
+  font-size: clamp(1.25rem, 3vw, 1.75rem);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-weight: 620;
+}
+.status {
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.status.overdue {
+  background: var(--inverse-text);
+  color: var(--inverse);
+}
+.summary-text { max-width: 760px; margin: 0 0 8px; color: var(--text); }
+.meta { margin: 0 0 24px; color: var(--muted); font-size: 0.92rem; }
+.timeline { margin: 0; padding: 0; list-style: none; }
+.event {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  gap: 22px;
+  padding: 18px 0;
+}
+.event + .event { border-top: 1px solid var(--surface-soft); }
+.event-date { color: var(--muted); font-size: 0.9rem; }
+.event-date span { display: block; color: var(--faint); font-size: 0.78rem; }
+.event-status {
+  margin: 0 0 4px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.event p { margin: 0 0 7px; }
+.event .details { color: var(--muted); font-size: 0.92rem; }
+.evidence { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; font-size: 0.92rem; }
+details { margin-top: 8px; color: var(--faint); font-size: 0.82rem; }
+summary { cursor: pointer; }
+code { display: block; margin-top: 7px; word-break: break-all; font-size: 0.72rem; }
+.empty { padding: 40px; background: var(--surface); border-radius: 24px; text-align: center; color: var(--muted); }
+.footer { margin-top: 34px; color: var(--faint); text-align: center; font-size: 0.82rem; }
+@media (max-width: 680px) {
+  main { padding: 24px 12px 48px; }
+  .header { min-height: 24vh; }
+  .metrics { grid-template-columns: 1fr; }
+  .proposal-top { grid-template-columns: 1fr; }
+  .status { justify-self: start; }
+  .event { grid-template-columns: 1fr; gap: 5px; }
+  input { width: 100%; }
+}
+</style>
+</head>
+<body>
+<main>
+<header class="header">
+  <p class="eyebrow">Assembly</p>
+  <h1>{{.Registry.PublicBody}}</h1>
+  <p class="subtitle">{{.Registry.Jurisdiction}} implementation tracker</p>
+</header>
+
+<div class="controls" aria-label="Dashboard controls">
+  <input id="search" type="search" placeholder="Search proposals" aria-label="Search proposals">
+  <select id="statusFilter" aria-label="Filter by status">
+    <option value="all">All statuses</option>
+    <option value="acknowledged">Acknowledged</option>
+    <option value="accepted">Accepted</option>
+    <option value="modified">Modified</option>
+    <option value="budgeted">Budgeted</option>
+    <option value="implementation_started">Implementation started</option>
+    <option value="stalled">Stalled</option>
+    <option value="implemented">Implemented</option>
+    <option value="evaluated">Evaluated</option>
+    <option value="rejected">Rejected</option>
+    <option value="withdrawn">Withdrawn</option>
+  </select>
+  <button id="themeToggle" type="button">Switch theme</button>
+</div>
+
+<section class="metrics" aria-label="Registry summary">
+  <div class="metric"><strong>{{.Summary.TotalProposals}}</strong><span>proposals</span></div>
+  <div class="metric"><strong>{{.Summary.OverdueCount}}</strong><span>overdue</span></div>
+  <div class="metric"><strong>{{.Percent}}%</strong><span>implemented</span></div>
+</section>
+
+{{if .Proposals}}
+<div id="proposals">
+{{range .Proposals}}
+<section class="proposal" data-status="{{.State.Status}}" data-search="{{.Proposal.Title}} {{.Proposal.Summary}} {{.Proposal.SourceProcess}}">
+  <div class="proposal-top">
+    <h2>{{.Proposal.Title}}</h2>
+    <span class="status{{if .State.Overdue}} overdue{{end}}">{{statusLabel .State.Status}}{{if .State.Overdue}} · overdue{{end}}</span>
+  </div>
+  <p class="summary-text">{{.Proposal.Summary}}</p>
+  <p class="meta">{{.Proposal.SourceProcess}}</p>
+  <ol class="timeline">
+  {{range .Events}}
+    <li class="event">
+      <div class="event-date">{{eventDate .OccurredAt}}<span>{{eventTime .OccurredAt}}</span></div>
+      <div>
+        <p class="event-status">{{statusLabel .Status}}</p>
+        <p>{{.Rationale}}</p>
+        {{if .ModificationSummary}}<p class="details">Modification: {{.ModificationSummary}}</p>{{end}}
+        {{if .ImplementationDeadline}}<p class="details">Deadline: {{eventDate .ImplementationDeadline}}</p>{{end}}
+        {{if .CostEstimate}}<p class="details">Cost: {{.CostEstimate}}</p>{{end}}
+        {{if .EvidenceRefs}}<div class="evidence">{{range .EvidenceRefs}}<a href="{{.URL}}">{{.Label}}</a>{{end}}</div>{{end}}
+        <details><summary>Integrity hash</summary><code>{{.Hash}}</code></details>
+      </div>
+    </li>
+  {{end}}
+  </ol>
+</section>
+{{end}}
+</div>
+{{else}}
+<div class="empty">No proposals are currently registered.</div>
+{{end}}
+
+<p class="footer">Public implementation record · Generated by Assembly</p>
+</main>
+<script>
+const root = document.documentElement;
+const savedTheme = localStorage.getItem('assembly-theme');
+if (savedTheme) root.dataset.theme = savedTheme;
+document.getElementById('themeToggle').addEventListener('click', () => {
+  const currentlyDark = root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+  root.dataset.theme = currentlyDark ? 'light' : 'dark';
+  localStorage.setItem('assembly-theme', root.dataset.theme);
+});
+const statusFilter = document.getElementById('statusFilter');
+const search = document.getElementById('search');
+const proposals = [...document.querySelectorAll('.proposal')];
+function applyFilters() {
+  const status = statusFilter.value;
+  const query = search.value.trim().toLowerCase();
+  proposals.forEach((proposal) => {
+    const statusMatches = status === 'all' || proposal.dataset.status === status;
+    const searchMatches = query === '' || proposal.dataset.search.toLowerCase().includes(query);
+    proposal.hidden = !statusMatches || !searchMatches;
+  });
+}
+statusFilter.addEventListener('change', applyFilters);
+search.addEventListener('input', applyFilters);
+</script>
+</body>
+</html>`
 
 func Dashboard(r lifecycle.Registry, now time.Time) ([]byte, error) {
 	views := make([]proposalView, 0)
 	for _, proposal := range r.Proposals {
-		views = append(views, proposalView{Proposal: proposal, State: lifecycle.DeriveState(r, proposal.ID, now), Events: lifecycle.ProposalEvents(r, proposal.ID)})
+		views = append(views, proposalView{
+			Proposal: proposal,
+			State:    lifecycle.DeriveState(r, proposal.ID, now),
+			Events:   lifecycle.ProposalEvents(r, proposal.ID),
+		})
 	}
-	tpl, err := template.New("page").Parse(pageTemplate)
+	functions := template.FuncMap{
+		"statusLabel": statusLabel,
+		"eventDate":   eventDate,
+		"eventTime":   eventTime,
+	}
+	tpl, err := template.New("page").Funcs(functions).Parse(pageTemplate)
 	if err != nil {
 		return nil, err
 	}
+	summary := lifecycle.Summarize(r, now)
 	var out bytes.Buffer
-	err = tpl.Execute(&out, page{Registry: r, Summary: lifecycle.Summarize(r, now), Percent: int(lifecycle.Summarize(r, now).ImplementationRate*100 + 0.5), Proposals: views})
+	err = tpl.Execute(&out, page{
+		Registry:  r,
+		Summary:   summary,
+		Percent:   int(summary.ImplementationRate*100 + 0.5),
+		Proposals: views,
+	})
 	return out.Bytes(), err
 }
