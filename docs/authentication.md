@@ -165,8 +165,9 @@ The Go server now separates public reads from writes:
 
 - `GET /` is public;
 - `GET /registry.json` is public;
-- `POST /api/events` requires a bearer token;
-- if `ASSEMBLY_DEV_WRITE_TOKEN` is unset, the write API is disabled;
-- writes are serialized with a server mutex before validation, hash-chain extension, and registry persistence.
+- HTML form endpoints for actors, proposals, and lifecycle events are available to loopback clients when no development token is configured;
+- `POST /api/events` requires a bearer token when `ASSEMBLY_DEV_WRITE_TOKEN` is set;
+- writes are serialized with a server mutex before validation, hash-chain extension, and registry persistence;
+- registry writes use a temporary file followed by rename, reducing the risk of partially written JSON files.
 
 `ASSEMBLY_DEV_WRITE_TOKEN` is explicitly a local development boundary, not the production authentication model. Production deployments should replace it with OIDC/SAML or passkey-authenticated sessions, scoped role claims, short-lived tokens, and administrative audit logging.

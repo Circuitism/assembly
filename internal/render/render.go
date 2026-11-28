@@ -21,6 +21,15 @@ type proposalView struct {
 	Proposal lifecycle.Proposal
 	State    lifecycle.State
 	Events   []lifecycle.Event
+	Allowed  string
+}
+
+func statusCSV(statuses []lifecycle.Status) string {
+	values := make([]string, 0, len(statuses))
+	for _, status := range statuses {
+		values = append(values, string(status))
+	}
+	return strings.Join(values, ",")
 }
 
 func statusLabel(status lifecycle.Status) string {
@@ -247,6 +256,59 @@ h2 {
 details { margin-top: 7px; color: var(--faint); font-size: 0.8rem; }
 summary { cursor: pointer; }
 code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72rem; }
+.operations {
+  padding: 24px 0 26px;
+  border-bottom: 1px solid var(--surface-soft);
+}
+.operations-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 18px;
+  margin-bottom: 14px;
+}
+.operations h2, .operations h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 630;
+}
+.operations-header p { margin: 3px 0 0; color: var(--muted); font-size: 0.92rem; }
+.operation-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.operation-tab {
+  height: 34px;
+  padding: 0 11px;
+  background: transparent;
+  color: var(--muted);
+}
+.operation-tab.active { background: var(--surface-soft); color: var(--text); }
+.operation-panel[hidden] { display: none; }
+.operation-panel form {
+  display: grid;
+  gap: 10px;
+  max-width: 780px;
+  padding-top: 4px;
+}
+.operation-panel label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.operation-panel input, .operation-panel select, .operation-panel textarea {
+  width: 100%;
+  height: auto;
+  min-height: 38px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 0;
+  border-radius: 4px;
+  padding: 9px 10px;
+  outline: none;
+}
+.operation-panel textarea { min-height: 92px; resize: vertical; }
+.operation-panel button[type="submit"] { width: fit-content; height: 38px; padding: 0 14px; }
+.form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .empty { padding: 30px 0; color: var(--muted); }
 .site-footer {
   background: var(--surface);
@@ -303,6 +365,7 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
   <div class="nav-links" id="navLinks">
     <a href="#overview">Overview</a>
     <a href="#proposals">Proposals</a>
+    <a href="#operations">Operations</a>
     <a href="/registry.json">Registry</a>
     <a href="#about">About</a>
     <button id="themeToggle" type="button">Switch theme</button>
@@ -315,11 +378,13 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
   <h1>{{.Registry.Jurisdiction}}</h1>
   <p class="subtitle">Track what was proposed, what was accepted, what changed, what was funded, and what was actually implemented.</p>
 </header>
+<p class="notice" id="notice" hidden></p>
 
 <div class="controls" id="overview" aria-label="Dashboard controls">
   <input id="search" type="search" placeholder="Search proposals" aria-label="Search proposals">
   <select id="statusFilter" aria-label="Filter by status">
     <option value="all">All statuses</option>
+    <option value="proposed">Proposed</option>
     <option value="acknowledged">Acknowledged</option>
     <option value="accepted">Accepted</option>
     <option value="modified">Modified</option>
@@ -337,6 +402,65 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
   <div class="metric"><strong>{{.Summary.TotalProposals}}</strong><span>proposals</span></div>
   <div class="metric"><strong>{{.Summary.OverdueCount}}</strong><span>overdue</span></div>
   <div class="metric"><strong>{{.Percent}}%</strong><span>implemented</span></div>
+</section>
+
+<section class="operations" id="operations" aria-labelledby="operationsTitle">
+  <div class="operations-header">
+    <div>
+      <h2 id="operationsTitle">Operations</h2>
+      <p>Create the public record, register responsible actors, and append lifecycle events.</p>
+    </div>
+    <div class="operation-tabs" role="tablist" aria-label="Registry operations">
+      <button class="operation-tab active" type="button" data-operation="event">Record event</button>
+      <button class="operation-tab" type="button" data-operation="proposal">Add proposal</button>
+      <button class="operation-tab" type="button" data-operation="actor">Add actor</button>
+    </div>
+  </div>
+
+  <div class="operation-panel" data-panel="event">
+    <form method="post" action="/events">
+      <div class="form-row">
+        <label>Proposal<select id="eventProposal" name="proposalId" required>{{range .Proposals}}<option value="{{.Proposal.ID}}" data-allowed="{{.Allowed}}">{{.Proposal.Title}}</option>{{end}}</select></label>
+        <label>Status<select id="eventStatus" name="status" required><option value="acknowledged">Acknowledged</option><option value="accepted">Accepted</option><option value="modified">Modified</option><option value="rejected">Rejected</option><option value="budgeted">Budgeted</option><option value="implementation_started">Implementation started</option><option value="stalled">Stalled</option><option value="implemented">Implemented</option><option value="evaluated">Evaluated</option><option value="withdrawn">Withdrawn</option></select></label>
+      </div>
+      <label>Actor<select name="actorId" required>{{range .Registry.Actors}}<option value="{{.ID}}">{{.Name}} · {{.Role}}</option>{{end}}</select></label>
+      <label>Public rationale<textarea name="rationale" required placeholder="State the official reason and what happens next"></textarea></label>
+      <div class="form-row">
+        <label>Implementation deadline<input name="implementationDeadline" type="datetime-local"></label>
+        <label>Cost estimate<input name="costEstimate" placeholder="Optional public cost estimate"></label>
+      </div>
+      <label>Modification summary<input name="modificationSummary" placeholder="Required when status is modified"></label>
+      <div class="form-row">
+        <label>Evidence label<input name="evidenceLabel" placeholder="Council minutes, budget line, evaluation"></label>
+        <label>Evidence URL<input name="evidenceUrl" type="url" placeholder="https://"></label>
+      </div>
+      <button id="eventSubmit" type="submit">Record event</button>
+    </form>
+  </div>
+
+  <div class="operation-panel" data-panel="proposal" hidden>
+    <form method="post" action="/proposals">
+      <label>Title<input name="title" required maxlength="160" placeholder="Short public title"></label>
+      <label>Summary<textarea name="summary" required placeholder="Plain-language description of the proposal"></textarea></label>
+      <label>Registering actor<select name="actorId" required>{{range .Registry.Actors}}<option value="{{.ID}}">{{.Name}} · {{.Role}}</option>{{end}}</select></label>
+      <div class="form-row">
+        <label>Source process<input name="sourceProcess" required placeholder="Participatory budgeting, citizens assembly"></label>
+        <label>Topics<input name="topics" placeholder="transport, housing, care"></label>
+      </div>
+      <button type="submit">Create proposal</button>
+    </form>
+  </div>
+
+  <div class="operation-panel" data-panel="actor" hidden>
+    <form method="post" action="/actors">
+      <div class="form-row">
+        <label>Name<input name="name" required maxlength="120" placeholder="Office, department, or authorized body"></label>
+        <label>Role<input name="role" required maxlength="120" placeholder="Registry steward, implementation authority"></label>
+      </div>
+      <label>Public contact<input name="publicContact" type="email" placeholder="Optional public contact"></label>
+      <button type="submit">Add actor</button>
+    </form>
+  </div>
 </section>
 
 {{if .Proposals}}
@@ -400,6 +524,18 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
 </div>
 </footer>
 <script>
+const notice = document.getElementById('notice');
+const saved = new URLSearchParams(location.search).get('saved');
+const savedMessages = {
+  actor: 'Actor added to the registry.',
+  proposal: 'Proposal registered with a proposed genesis event.',
+  event: 'Lifecycle event recorded and hash-linked.'
+};
+if (saved && savedMessages[saved]) {
+  notice.textContent = savedMessages[saved];
+  notice.hidden = false;
+  history.replaceState(null, '', location.pathname + location.hash);
+}
 const root = document.documentElement;
 const savedTheme = localStorage.getItem('assembly-theme');
 if (savedTheme) root.dataset.theme = savedTheme;
@@ -434,6 +570,32 @@ function applyFilters() {
 }
 statusFilter.addEventListener('change', applyFilters);
 search.addEventListener('input', applyFilters);
+const operationTabs = [...document.querySelectorAll('.operation-tab')];
+const operationPanels = [...document.querySelectorAll('.operation-panel')];
+operationTabs.forEach((tab) => {
+  tab.addEventListener('click', () => {
+    operationTabs.forEach((item) => item.classList.toggle('active', item === tab));
+    operationPanels.forEach((panel) => { panel.hidden = panel.dataset.panel !== tab.dataset.operation; });
+  });
+});
+const eventProposal = document.getElementById('eventProposal');
+const eventStatus = document.getElementById('eventStatus');
+const eventSubmit = document.getElementById('eventSubmit');
+function updateAllowedStatuses() {
+  const selected = eventProposal.selectedOptions[0];
+  const allowed = selected ? selected.dataset.allowed.split(',').filter(Boolean) : [];
+  let firstAllowed = null;
+  [...eventStatus.options].forEach((option) => {
+    const isAllowed = allowed.includes(option.value);
+    option.hidden = !isAllowed;
+    option.disabled = !isAllowed;
+    if (isAllowed && !firstAllowed) firstAllowed = option;
+  });
+  if (firstAllowed) eventStatus.value = firstAllowed.value;
+  eventSubmit.disabled = allowed.length === 0;
+}
+eventProposal.addEventListener('change', updateAllowedStatuses);
+updateAllowedStatuses();
 </script>
 </body>
 </html>`
@@ -441,10 +603,12 @@ search.addEventListener('input', applyFilters);
 func Dashboard(r lifecycle.Registry, now time.Time) ([]byte, error) {
 	views := make([]proposalView, 0)
 	for _, proposal := range r.Proposals {
+		current := lifecycle.CurrentStatus(r, proposal.ID)
 		views = append(views, proposalView{
 			Proposal: proposal,
 			State:    lifecycle.DeriveState(r, proposal.ID, now),
 			Events:   lifecycle.ProposalEvents(r, proposal.ID),
+			Allowed:  statusCSV(lifecycle.AllowedTransitions(current)),
 		})
 	}
 	functions := template.FuncMap{

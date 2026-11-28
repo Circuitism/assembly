@@ -8,6 +8,11 @@ import (
 func testRegistry(t *testing.T) Registry {
 	t.Helper()
 	r := Registry{SchemaVersion: "0.1.0", Jurisdiction: "Example City", PublicBody: "Example Council", Actors: []Actor{{ID: "clerk", Name: "Clerk", Role: "steward"}}, Proposals: []Proposal{{ID: "p1", Title: "Crossings", Summary: "Safe crossings", SourceProcess: "PB", SubmittedAt: "2026-01-01T00:00:00Z"}}}
+	genesis, err := AppendEvent(r, Event{ID: "e0", ProposalID: "p1", Status: Proposed, OccurredAt: "2026-01-01T00:00:00Z", ActorID: "clerk", Rationale: "Registered."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Events = append(r.Events, genesis)
 	e, err := AppendEvent(r, Event{ID: "e1", ProposalID: "p1", Status: Acknowledged, OccurredAt: "2026-01-02T00:00:00Z", ActorID: "clerk", Rationale: "Received."})
 	if err != nil {
 		t.Fatal(err)
@@ -20,6 +25,22 @@ func TestLifecycleValidation(t *testing.T) {
 	r := testRegistry(t)
 	if err := Validate(r); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAcknowledgedCannotBeGenesis(t *testing.T) {
+	r := Registry{SchemaVersion: "0.1.0", Jurisdiction: "Example City", PublicBody: "Example Council", Actors: []Actor{{ID: "clerk", Name: "Clerk", Role: "steward"}}, Proposals: []Proposal{{ID: "p1", Title: "Crossings", Summary: "Safe crossings", SourceProcess: "PB", SubmittedAt: "2026-01-01T00:00:00Z"}}}
+	_, err := AppendEvent(r, Event{ID: "e1", ProposalID: "p1", Status: Acknowledged, OccurredAt: "2026-01-02T00:00:00Z", ActorID: "clerk", Rationale: "Received."})
+	if err == nil {
+		t.Fatal("expected acknowledged genesis event to be rejected")
+	}
+}
+
+func TestModifiedRequiresSummary(t *testing.T) {
+	r := testRegistry(t)
+	_, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Modified, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Changed."})
+	if err == nil {
+		t.Fatal("expected modified event without a summary to be rejected")
 	}
 }
 

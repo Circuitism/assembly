@@ -7,6 +7,11 @@
       "id": "clerk-001",
       "name": "Office of the City Clerk",
       "role": "registry steward"
+    },
+    {
+      "id": "pw-001",
+      "name": "Department of Public Works",
+      "role": "implementation authority"
     }
   ],
   "proposals": [
@@ -30,6 +35,22 @@
   ],
   "events": [
     {
+      "id": "evt-000",
+      "proposalId": "pb-2026-001",
+      "status": "proposed",
+      "occurredAt": "2026-03-15T00:00:00Z",
+      "actorId": "clerk-001",
+      "rationale": "The proposal was registered in the public implementation record.",
+      "evidenceRefs": [
+        {
+          "label": "Proposal record",
+          "url": "https://example.org/proposals/pb-2026-001"
+        }
+      ],
+      "previousHash": "GENESIS",
+      "hash": "a65844564683eb9352e8e9610f6a5ced59d430ec209c1e976cbe68cd577fd71a"
+    },
+    {
       "id": "evt-001",
       "proposalId": "pb-2026-001",
       "status": "acknowledged",
@@ -42,8 +63,8 @@
           "url": "https://example.org/responses/pb-2026-001"
         }
       ],
-      "previousHash": "GENESIS",
-      "hash": "ab61dca4527a157a1b5105bb9d5d8ffb930851365d4101a4ec368abbd2f5bfc1"
+      "previousHash": "a65844564683eb9352e8e9610f6a5ced59d430ec209c1e976cbe68cd577fd71a",
+      "hash": "603200b58802539782504001bc224c53dc2db3fe9b23da68c228cc2053faca91"
     },
     {
       "id": "evt-002",
@@ -55,8 +76,8 @@
       "evidenceRefs": null,
       "implementationDeadline": "2027-05-10T00:00:00Z",
       "costEstimate": "$420,000 planning estimate",
-      "previousHash": "ab61dca4527a157a1b5105bb9d5d8ffb930851365d4101a4ec368abbd2f5bfc1",
-      "hash": "4e129c7233af726c1eff556b33bad5484af2d34858c791f7492b116ef1ccd0fb"
+      "previousHash": "603200b58802539782504001bc224c53dc2db3fe9b23da68c228cc2053faca91",
+      "hash": "867272e264490e4aa81f5a809215dad3a0f6ce8d101d1b78aa6b67a8a87e7e47"
     }
   ]
 }

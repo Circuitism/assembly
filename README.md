@@ -32,7 +32,7 @@ proposed
           → evaluated
 ```
 
-Terminal states are `implemented` after evaluation, `evaluated`, `rejected`, and `withdrawn`. Active commitments become overdue when their latest implementation deadline passes before implementation.
+Terminal states are `evaluated`, `rejected`, and `withdrawn`. `implemented` remains active until outcome evaluation is recorded. Active commitments become overdue when their latest implementation deadline passes before implementation.
 
 ## Quick start
 
@@ -92,7 +92,16 @@ Serve the tracker locally with live registry reloads:
 go run ./cmd/tracker serve data/sample-registry.json localhost:8080
 ```
 
-Public reads require no authentication. The write endpoint `POST /api/events` is disabled unless `ASSEMBLY_DEV_WRITE_TOKEN` is set for local development. This is a development boundary only; production authentication should use OIDC/SAML or passkeys with scoped role authorization.
+Public reads require no authentication. On localhost, the operations panel can create actors, register proposals, and record lifecycle events through HTML forms. Form writes are restricted to loopback clients when no development token is configured.
+
+The JSON write endpoint is:
+
+```text
+POST /api/events
+Authorization: Bearer <ASSEMBLY_DEV_WRITE_TOKEN>
+```
+
+Setting `ASSEMBLY_DEV_WRITE_TOKEN` protects API writes in local development. This is not a production authentication model; production authentication should use OIDC/SAML or passkeys with scoped role authorization, short-lived sessions, and administrative audit logging.
 
 Summarize it:
 
@@ -115,12 +124,12 @@ The generated dashboard is deliberately minimal: gray tones, no decorative icono
 
 This is an initial protocol core, not a production government platform. The next implementation layers should include:
 
-- richer dashboard views and deployment guidance;
-- append/import workflows for clerks and civil-society auditors;
+- deployment hardening and hosted publishing guidance;
+- CSV/JSON import workflows for clerks and civil-society auditors;
 - proposal modification diffs;
 - participant follow-up notifications;
 - immutable publication or transparency-log integration;
-- role-based write access with public read access;
+- production role-based write access with public read access;
 - multilingual accessibility;
 - independent evaluation methodology.
 

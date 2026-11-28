@@ -21,7 +21,7 @@ func TestDashboardIncludesInteractiveControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Search proposals", "Switch theme", "All statuses", "implemented"} {
+	for _, expected := range []string{"Search proposals", "Switch theme", "All statuses", "implemented", "Operations", "Record event", "Add proposal", "Add actor", "data-allowed"} {
 		if !strings.Contains(string(html), expected) {
 			t.Fatalf("dashboard missing %q", expected)
 		}

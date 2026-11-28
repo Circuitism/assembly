@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"time"
 )
@@ -86,6 +87,14 @@ var transitions = map[Status][]Status{
 	Stalled: {ImplementationStarted, Rejected, Withdrawn}, Implemented: {Evaluated}, Rejected: {}, Evaluated: {}, Withdrawn: {},
 }
 
+func validEvidenceRef(ref EvidenceRef) bool {
+	if ref.Label == "" || ref.URL == "" {
+		return false
+	}
+	parsed, err := url.Parse(ref.URL)
+	return err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != ""
+}
+
 func validTime(value string) bool { _, err := time.Parse(time.RFC3339, value); return err == nil }
 func ProposalEvents(r Registry, proposalID string) []Event {
 	out := make([]Event, 0)
@@ -107,6 +116,15 @@ func HashEvent(e Event) string {
 	return hex.EncodeToString(sum[:])
 }
 func AppendEvent(r Registry, input Event) (Event, error) {
+	proposalExists := false
+	for _, proposal := range r.Proposals {
+		if proposal.ID == input.ProposalID {
+			proposalExists = true
+		}
+	}
+	if !proposalExists {
+		return Event{}, fmt.Errorf("unknown proposal %s", input.ProposalID)
+	}
 	events := ProposalEvents(r, input.ProposalID)
 	current := Proposed
 	previous := "GENESIS"
@@ -115,9 +133,13 @@ func AppendEvent(r Registry, input Event) (Event, error) {
 		previous = events[len(events)-1].Hash
 	}
 	allowed := false
-	for _, status := range transitions[current] {
-		if status == input.Status {
-			allowed = true
+	if len(events) == 0 {
+		allowed = input.Status == Proposed
+	} else {
+		for _, status := range transitions[current] {
+			if status == input.Status {
+				allowed = true
+			}
 		}
 	}
 	if !allowed {
@@ -125,6 +147,9 @@ func AppendEvent(r Registry, input Event) (Event, error) {
 	}
 	if !validTime(input.OccurredAt) {
 		return Event{}, errors.New("invalid occurredAt timestamp")
+	}
+	if input.Status == Modified && input.ModificationSummary == "" {
+		return Event{}, errors.New("modified events require a modification summary")
 	}
 	actorFound := false
 	for _, actor := range r.Actors {
@@ -206,6 +231,11 @@ func Validate(r Registry) error {
 		if !validTime(proposal.SubmittedAt) {
 			return fmt.Errorf("proposal %q has invalid submittedAt", proposal.ID)
 		}
+		for _, ref := range proposal.EvidenceRefs {
+			if !validEvidenceRef(ref) {
+				return fmt.Errorf("proposal %q has invalid evidence reference", proposal.ID)
+			}
+		}
 		proposals[proposal.ID] = true
 	}
 	for _, event := range r.Events {
@@ -229,9 +259,12 @@ func Validate(r Registry) error {
 			return fmt.Errorf("event %s has invalid implementationDeadline", event.ID)
 		}
 		for _, ref := range event.EvidenceRefs {
-			if ref.Label == "" || ref.URL == "" {
-				return fmt.Errorf("event %s has incomplete evidence reference", event.ID)
+			if !validEvidenceRef(ref) {
+				return fmt.Errorf("event %s has invalid evidence reference", event.ID)
 			}
+		}
+		if event.Status == Modified && event.ModificationSummary == "" {
+			return fmt.Errorf("event %s requires a modification summary", event.ID)
 		}
 		if event.Hash != HashEvent(event) {
 			return fmt.Errorf("event %s hash mismatch", event.ID)
@@ -241,11 +274,14 @@ func Validate(r Registry) error {
 		chain := ProposalEvents(r, proposal.ID)
 		previous := "GENESIS"
 		current := Proposed
-		for _, event := range chain {
+		for index, event := range chain {
+			if index == 0 && event.Status != Proposed {
+				return fmt.Errorf("event %s must be a proposed genesis event", event.ID)
+			}
 			if event.PreviousHash != previous {
 				return fmt.Errorf("event %s chain mismatch", event.ID)
 			}
-			allowed := false
+			allowed := len(chain) > 0 && event.ID == chain[0].ID && event.Status == Proposed
 			for _, status := range transitions[current] {
 				if status == event.Status {
 					allowed = true

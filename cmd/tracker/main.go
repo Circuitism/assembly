@@ -4,6 +4,8 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"html"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,8 +31,9 @@ func usage() {
 }
 
 func sample() lifecycle.Registry {
-	r := lifecycle.Registry{SchemaVersion: "0.1.0", Jurisdiction: "Example City", PublicBody: "Example City Council", Actors: []lifecycle.Actor{{ID: "clerk-001", Name: "Office of the City Clerk", Role: "registry steward"}}, Proposals: []lifecycle.Proposal{{ID: "pb-2026-001", Title: "Protected crossings near elementary schools", Summary: "Install raised crossings, lighting, and curb extensions near high-risk elementary school routes.", SourceProcess: "2026 Participatory Budget", SubmittedAt: "2026-03-15T00:00:00Z", Topics: []string{"transport", "safety"}, EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Proposal record", URL: "https://example.org/proposals/pb-2026-001"}}}}}
+	r := lifecycle.Registry{SchemaVersion: "0.1.0", Jurisdiction: "Example City", PublicBody: "Example City Council", Actors: []lifecycle.Actor{{ID: "clerk-001", Name: "Office of the City Clerk", Role: "registry steward"}, {ID: "pw-001", Name: "Department of Public Works", Role: "implementation authority"}}, Proposals: []lifecycle.Proposal{{ID: "pb-2026-001", Title: "Protected crossings near elementary schools", Summary: "Install raised crossings, lighting, and curb extensions near high-risk elementary school routes.", SourceProcess: "2026 Participatory Budget", SubmittedAt: "2026-03-15T00:00:00Z", Topics: []string{"transport", "safety"}, EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Proposal record", URL: "https://example.org/proposals/pb-2026-001"}}}}}
 	for _, input := range []lifecycle.Event{
+		{ID: "evt-000", ProposalID: "pb-2026-001", Status: lifecycle.Proposed, OccurredAt: "2026-03-15T00:00:00Z", ActorID: "clerk-001", Rationale: "The proposal was registered in the public implementation record.", EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Proposal record", URL: "https://example.org/proposals/pb-2026-001"}}},
 		{ID: "evt-001", ProposalID: "pb-2026-001", Status: lifecycle.Acknowledged, OccurredAt: "2026-03-29T00:00:00Z", ActorID: "clerk-001", Rationale: "The authority publicly acknowledged receipt.", EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Acknowledgment", URL: "https://example.org/responses/pb-2026-001"}}},
 		{ID: "evt-002", ProposalID: "pb-2026-001", Status: lifecycle.Accepted, OccurredAt: "2026-05-10T00:00:00Z", ActorID: "clerk-001", Rationale: "The authority accepted the proposal subject to final engineering design.", ImplementationDeadline: "2027-05-10T00:00:00Z", CostEstimate: "$420,000 planning estimate"},
 	} {
@@ -59,12 +62,21 @@ func writeJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0644)
+	temporary := path + ".tmp"
+	if err := os.WriteFile(temporary, append(data, 10), 0644); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		_ = os.Remove(temporary)
+		return err
+	}
+	return nil
 }
 
 func authorizedWrite(request *http.Request, token string) bool {
 	if token == "" {
-		return false
+		host, _, err := net.SplitHostPort(request.RemoteAddr)
+		return err == nil && (host == "127.0.0.1" || host == "::1" || host == "localhost")
 	}
 	authorization := request.Header.Get("Authorization")
 	if !strings.HasPrefix(authorization, "Bearer ") {
@@ -74,10 +86,184 @@ func authorizedWrite(request *http.Request, token string) bool {
 	return subtle.ConstantTimeCompare([]byte(provided), []byte(token)) == 1
 }
 
+func formTime(value string) string {
+	if value == "" {
+		return ""
+	}
+	parsed, err := time.Parse("2006-01-02T15:04", value)
+	if err != nil {
+		return ""
+	}
+	return parsed.UTC().Format(time.RFC3339)
+}
+
+func splitTopics(value string) []string {
+	parts := strings.Split(value, ",")
+	topics := make([]string, 0)
+	for _, part := range parts {
+		topic := strings.TrimSpace(part)
+		if topic != "" {
+			topics = append(topics, topic)
+		}
+	}
+	return topics
+}
+
+func actorFromForm(r *http.Request, now time.Time) (lifecycle.Actor, error) {
+	name := strings.TrimSpace(r.FormValue("name"))
+	role := strings.TrimSpace(r.FormValue("role"))
+	if name == "" || role == "" {
+		return lifecycle.Actor{}, fmt.Errorf("actor name and role are required")
+	}
+	return lifecycle.Actor{ID: fmt.Sprintf("actor-%d", now.UnixNano()), Name: name, Role: role, PublicContact: strings.TrimSpace(r.FormValue("publicContact"))}, nil
+}
+
+func proposalFromForm(r *http.Request, actorID string, now time.Time) (lifecycle.Proposal, lifecycle.Event, error) {
+	title := strings.TrimSpace(r.FormValue("title"))
+	summary := strings.TrimSpace(r.FormValue("summary"))
+	sourceProcess := strings.TrimSpace(r.FormValue("sourceProcess"))
+	if title == "" || summary == "" || sourceProcess == "" || actorID == "" {
+		return lifecycle.Proposal{}, lifecycle.Event{}, fmt.Errorf("title, summary, source process, and actor are required")
+	}
+	id := fmt.Sprintf("proposal-%d", now.UnixNano())
+	proposal := lifecycle.Proposal{ID: id, Title: title, Summary: summary, SourceProcess: sourceProcess, SubmittedAt: now.UTC().Format(time.RFC3339), Topics: splitTopics(r.FormValue("topics")), EvidenceRefs: []lifecycle.EvidenceRef{}}
+	event := lifecycle.Event{ID: fmt.Sprintf("evt-%d", now.UnixNano()), ProposalID: id, Status: lifecycle.Proposed, OccurredAt: now.UTC().Format(time.RFC3339), ActorID: actorID, Rationale: "Proposal registered in the public implementation record.", EvidenceRefs: []lifecycle.EvidenceRef{}}
+	return proposal, event, nil
+}
+
+func eventFromForm(r *http.Request, now time.Time) lifecycle.Event {
+	evidence := make([]lifecycle.EvidenceRef, 0)
+	label := strings.TrimSpace(r.FormValue("evidenceLabel"))
+	url := strings.TrimSpace(r.FormValue("evidenceUrl"))
+	if label != "" && url != "" {
+		evidence = append(evidence, lifecycle.EvidenceRef{Label: label, URL: url})
+	}
+	return lifecycle.Event{
+		ID:                     fmt.Sprintf("evt-%d", now.UnixNano()),
+		ProposalID:             strings.TrimSpace(r.FormValue("proposalId")),
+		Status:                 lifecycle.Status(strings.TrimSpace(r.FormValue("status"))),
+		OccurredAt:             now.UTC().Format(time.RFC3339),
+		ActorID:                strings.TrimSpace(r.FormValue("actorId")),
+		Rationale:              strings.TrimSpace(r.FormValue("rationale")),
+		ImplementationDeadline: formTime(r.FormValue("implementationDeadline")),
+		CostEstimate:           strings.TrimSpace(r.FormValue("costEstimate")),
+		ModificationSummary:    strings.TrimSpace(r.FormValue("modificationSummary")),
+		EvidenceRefs:           evidence,
+	}
+}
+
+func writeFormError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unable to save record</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f6f5;color:#181818;font-family:ui-sans-serif,system-ui,sans-serif}main{width:min(560px,calc(100%% - 32px))}h1{margin:0 0 10px;font-size:1.5rem}p{color:#666}a{color:inherit}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}p{color:#aaa}}</style></head><body><main><h1>Unable to save record</h1><p>%s</p><p><a href="/#operations">Return to operations</a></p></main></body></html>`, html.EscapeString(message))
+}
+
+func persistRegistry(path string, registry lifecycle.Registry) error {
+	if err := lifecycle.Validate(registry); err != nil {
+		return err
+	}
+	return writeJSON(path, registry)
+}
+
 func serve(path, address string) error {
 	var writeMutex sync.Mutex
 	writeToken := os.Getenv("ASSEMBLY_DEV_WRITE_TOKEN")
 	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/actors" {
+			if !authorizedWrite(r, writeToken) {
+				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if err := r.ParseForm(); err != nil {
+				writeFormError(w, http.StatusBadRequest, "The submitted form could not be read. Check the fields and try again.")
+				return
+			}
+			writeMutex.Lock()
+			defer writeMutex.Unlock()
+			registry, err := load(path)
+			if err != nil {
+				writeFormError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			actor, err := actorFromForm(r, time.Now().UTC())
+			if err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			registry.Actors = append(registry.Actors, actor)
+			if err := persistRegistry(path, registry); err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			http.Redirect(w, r, "/?saved=actor#operations", http.StatusSeeOther)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/proposals" {
+			if !authorizedWrite(r, writeToken) {
+				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if err := r.ParseForm(); err != nil {
+				writeFormError(w, http.StatusBadRequest, "The submitted form could not be read. Check the fields and try again.")
+				return
+			}
+			writeMutex.Lock()
+			defer writeMutex.Unlock()
+			registry, err := load(path)
+			if err != nil {
+				writeFormError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			actorID := strings.TrimSpace(r.FormValue("actorId"))
+			proposal, genesis, err := proposalFromForm(r, actorID, time.Now().UTC())
+			if err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			registry.Proposals = append(registry.Proposals, proposal)
+			event, err := lifecycle.AppendEvent(registry, genesis)
+			if err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			registry.Events = append(registry.Events, event)
+			if err := persistRegistry(path, registry); err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			http.Redirect(w, r, "/?saved=proposal#proposals", http.StatusSeeOther)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/events" {
+			if !authorizedWrite(r, writeToken) {
+				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if err := r.ParseForm(); err != nil {
+				writeFormError(w, http.StatusBadRequest, "The submitted form could not be read. Check the fields and try again.")
+				return
+			}
+			writeMutex.Lock()
+			defer writeMutex.Unlock()
+			registry, err := load(path)
+			if err != nil {
+				writeFormError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			input := eventFromForm(r, time.Now().UTC())
+			event, err := lifecycle.AppendEvent(registry, input)
+			if err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			registry.Events = append(registry.Events, event)
+			if err := persistRegistry(path, registry); err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			http.Redirect(w, r, "/?saved=event#proposals", http.StatusSeeOther)
+			return
+		}
 		if r.Method == http.MethodPost && r.URL.Path == "/api/events" {
 			if !authorizedWrite(r, writeToken) {
 				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
@@ -101,8 +287,8 @@ func serve(path, address string) error {
 				return
 			}
 			registry.Events = append(registry.Events, event)
-			if err := writeJSON(path, registry); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+			if err := persistRegistry(path, registry); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -143,7 +329,7 @@ func serve(path, address string) error {
 	}
 	fmt.Printf("Serving %s at http://%s\n", path, address)
 	if writeToken == "" {
-		fmt.Println("Write API disabled; set ASSEMBLY_DEV_WRITE_TOKEN for local development writes.")
+		fmt.Println("Localhost form writes enabled; set ASSEMBLY_DEV_WRITE_TOKEN to require bearer authentication for API writes.")
 	}
 	return http.ListenAndServe(address, http.HandlerFunc(handler))
 }
