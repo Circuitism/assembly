@@ -1,4 +1,4 @@
-# Assembly Implementation Tracker
+# Assembly
 
 A strict, evidence-oriented lifecycle registry for tracking whether recommendations from citizens' assemblies, participatory budgeting, and other participatory processes are acknowledged, accepted, modified, budgeted, implemented, evaluated, rejected, or allowed to disappear.
 

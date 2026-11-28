@@ -1,5 +1,5 @@
 {
-  "name": "assembly-implementation-tracker",
+  "name": "assembly",
   "version": "1.0.0",
   "main": "dist/src/index.js",
   "directories": {

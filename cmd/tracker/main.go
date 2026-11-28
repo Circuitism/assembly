@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Circuitism/assembly-implementation-tracker/internal/lifecycle"
-	"github.com/Circuitism/assembly-implementation-tracker/internal/render"
+	"github.com/Circuitism/assembly/internal/lifecycle"
+	"github.com/Circuitism/assembly/internal/render"
 )
 
 func usage() {

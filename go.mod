@@ -1,3 +1,3 @@
-module github.com/Circuitism/assembly-implementation-tracker
+module github.com/Circuitism/assembly
 
 go 1.24

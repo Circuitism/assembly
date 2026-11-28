@@ -5,7 +5,7 @@ import (
 	"html/template"
 	"time"
 
-	"github.com/Circuitism/assembly-implementation-tracker/internal/lifecycle"
+	"github.com/Circuitism/assembly/internal/lifecycle"
 )
 
 type page struct {
