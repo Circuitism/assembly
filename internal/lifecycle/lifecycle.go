@@ -184,39 +184,75 @@ func Validate(r Registry) error {
 	if r.Jurisdiction == "" || r.PublicBody == "" {
 		return errors.New("jurisdiction and publicBody are required")
 	}
-	seen := map[string]bool{}
-	for _, proposal := range r.Proposals {
-		if proposal.ID == "" || seen[proposal.ID] {
-			return fmt.Errorf("missing or duplicate proposal id %q", proposal.ID)
+	actors := map[string]bool{}
+	proposals := map[string]bool{}
+	events := map[string]bool{}
+	for _, actor := range r.Actors {
+		if actor.ID == "" || actor.Name == "" || actor.Role == "" {
+			return errors.New("actors require id, name, and role")
 		}
-		seen[proposal.ID] = true
+		if actors[actor.ID] {
+			return fmt.Errorf("duplicate actor id %q", actor.ID)
+		}
+		actors[actor.ID] = true
+	}
+	for _, proposal := range r.Proposals {
+		if proposal.ID == "" || proposal.Title == "" || proposal.SourceProcess == "" {
+			return fmt.Errorf("proposal %q requires id, title, and sourceProcess", proposal.ID)
+		}
+		if proposals[proposal.ID] {
+			return fmt.Errorf("duplicate proposal id %q", proposal.ID)
+		}
+		if !validTime(proposal.SubmittedAt) {
+			return fmt.Errorf("proposal %q has invalid submittedAt", proposal.ID)
+		}
+		proposals[proposal.ID] = true
 	}
 	for _, event := range r.Events {
 		if event.ID == "" || event.ProposalID == "" || event.ActorID == "" || event.Rationale == "" {
 			return fmt.Errorf("event %s is incomplete", event.ID)
+		}
+		if events[event.ID] {
+			return fmt.Errorf("duplicate event id %q", event.ID)
+		}
+		events[event.ID] = true
+		if !proposals[event.ProposalID] {
+			return fmt.Errorf("event %s references unknown proposal %q", event.ID, event.ProposalID)
+		}
+		if !actors[event.ActorID] {
+			return fmt.Errorf("event %s references unknown actor %q", event.ID, event.ActorID)
+		}
+		if !validTime(event.OccurredAt) {
+			return fmt.Errorf("event %s has invalid occurredAt", event.ID)
+		}
+		if event.ImplementationDeadline != "" && !validTime(event.ImplementationDeadline) {
+			return fmt.Errorf("event %s has invalid implementationDeadline", event.ID)
+		}
+		for _, ref := range event.EvidenceRefs {
+			if ref.Label == "" || ref.URL == "" {
+				return fmt.Errorf("event %s has incomplete evidence reference", event.ID)
+			}
 		}
 		if event.Hash != HashEvent(event) {
 			return fmt.Errorf("event %s hash mismatch", event.ID)
 		}
 	}
 	for _, proposal := range r.Proposals {
-		events := ProposalEvents(r, proposal.ID)
+		chain := ProposalEvents(r, proposal.ID)
 		previous := "GENESIS"
 		current := Proposed
-		for i, event := range events {
+		for _, event := range chain {
 			if event.PreviousHash != previous {
 				return fmt.Errorf("event %s chain mismatch", event.ID)
 			}
-			if i > 0 {
-				ok := false
-				for _, s := range transitions[current] {
-					if s == event.Status {
-						ok = true
-					}
+			allowed := false
+			for _, status := range transitions[current] {
+				if status == event.Status {
+					allowed = true
 				}
-				if !ok {
-					return fmt.Errorf("event %s invalid transition", event.ID)
-				}
+			}
+			if !allowed {
+				return fmt.Errorf("event %s invalid transition from %s to %s", event.ID, current, event.Status)
 			}
 			previous = event.Hash
 			current = event.Status
