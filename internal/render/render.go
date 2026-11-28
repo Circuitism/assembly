@@ -126,7 +126,7 @@ main { width: min(1080px, 100%); padding: 18px 20px 72px; }
 }
 .nav-links a, .nav-links button {
   padding: 8px 11px;
-  border-radius: 999px;
+  border-radius: 5%;
   color: var(--muted);
   font-size: 0.92rem;
   text-decoration: none;
@@ -144,7 +144,7 @@ button, input, select {
   color: var(--text);
   background: var(--surface-soft);
   border: 0;
-  border-radius: 999px;
+  border-radius: 5%;
   padding: 10px 15px;
   outline: none;
 }
@@ -238,7 +238,7 @@ h2 {
 }
 .status {
   padding: 7px 11px;
-  border-radius: 999px;
+  border-radius: 5%;
   background: var(--surface-soft);
   color: var(--muted);
   font-size: 0.82rem;
