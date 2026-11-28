@@ -89,7 +89,8 @@ go run ./cmd/tracker new-event data/sample-registry.json
 Serve the tracker locally with live registry reloads:
 
 ```bash
-go run ./cmd/tracker serve data/sample-registry.json localhost:8080
+cp data/sample-registry.json data/local-registry.json
+go run ./cmd/tracker serve data/local-registry.json localhost:8080
 ```
 
 Public reads require no authentication. On localhost, the operations panel can create actors, register proposals, and record lifecycle events through HTML forms. Form writes are restricted to loopback clients when no development token is configured.

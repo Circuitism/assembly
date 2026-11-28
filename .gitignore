@@ -4,3 +4,6 @@ dist/
 .DS_Store
 
 tracker.exe
+
+# Local operational registries
+data/local-registry.json
