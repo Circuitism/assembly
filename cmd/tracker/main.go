@@ -166,7 +166,7 @@ func eventFromForm(r *http.Request, now time.Time) (lifecycle.Event, error) {
 func writeFormError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unable to save record</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f6f5;color:#181818;font-family:ui-sans-serif,system-ui,sans-serif}main{width:min(560px,calc(100%% - 32px))}h1{margin:0 0 10px;font-size:1.5rem}p{color:#666}a{color:inherit}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}p{color:#aaa}}</style></head><body><main><h1>Unable to save record</h1><p>%s</p><p><a href="/#operations">Return to operations</a></p></main></body></html>`, html.EscapeString(message))
+	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unable to save record</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f6f5;color:#181818;font-family:ui-sans-serif,system-ui,sans-serif}main{width:min(560px,calc(100%% - 32px))}h1{margin:0 0 10px;font-size:1.5rem}p{color:#666}a{color:inherit}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}p{color:#aaa}}</style></head><body><main><h1>Unable to save record</h1><p>%s</p><p><a href="/operations">Return to operations</a></p></main></body></html>`, html.EscapeString(message))
 }
 
 func persistRegistry(path string, registry lifecycle.Registry) error {
@@ -206,7 +206,7 @@ func serve(path, address string) error {
 				writeFormError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			http.Redirect(w, r, "/?saved=actor#operations", http.StatusSeeOther)
+			http.Redirect(w, r, "/operations?saved=actor", http.StatusSeeOther)
 			return
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/proposals" {
@@ -242,7 +242,7 @@ func serve(path, address string) error {
 				writeFormError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			http.Redirect(w, r, "/?saved=proposal#proposals", http.StatusSeeOther)
+			http.Redirect(w, r, "/operations?saved=proposal", http.StatusSeeOther)
 			return
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/events" {
@@ -276,7 +276,7 @@ func serve(path, address string) error {
 				writeFormError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			http.Redirect(w, r, "/?saved=event#proposals", http.StatusSeeOther)
+			http.Redirect(w, r, "/operations?saved=event", http.StatusSeeOther)
 			return
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/api/events" {
@@ -328,6 +328,16 @@ func serve(path, address string) error {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(data)
+			return
+		}
+		if r.URL.Path == "/operations" {
+			html, err := render.Operations(registry, time.Now().UTC())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(html)
 			return
 		}
 		if r.URL.Path != "/" {

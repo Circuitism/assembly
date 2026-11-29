@@ -165,6 +165,7 @@ The Go server now separates public reads from writes:
 
 - `GET /` is public;
 - `GET /registry.json` is public;
+- `GET /operations` serves the local operations console;
 - HTML form endpoints for actors, proposals, and lifecycle events are available to loopback clients when no development token is configured;
 - `POST /api/events` requires a bearer token when `ASSEMBLY_DEV_WRITE_TOKEN` is set;
 - writes are serialized with a server mutex before validation, hash-chain extension, and registry persistence;

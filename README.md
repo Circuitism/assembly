@@ -93,7 +93,7 @@ cp data/sample-registry.json data/local-registry.json
 go run ./cmd/tracker serve data/local-registry.json localhost:8080
 ```
 
-Public reads require no authentication. On localhost, the operations panel can create actors, register proposals, and record lifecycle events through HTML forms. Form writes are restricted to loopback clients when no development token is configured.
+Public reads require no authentication. The public dashboard remains at `GET /`; local registry operations are separated at `GET /operations`. On localhost, the operations interface can create actors, register proposals, and record lifecycle events through HTML forms. Form writes are restricted to loopback clients when no development token is configured.
 
 The JSON write endpoint is:
 

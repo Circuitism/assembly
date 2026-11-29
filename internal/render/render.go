@@ -10,6 +10,7 @@ import (
 )
 
 type page struct {
+	Mode      string
 	Registry  lifecycle.Registry
 	Summary   lifecycle.Summary
 	Percent   int
@@ -375,26 +376,33 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
 <body>
 <nav class="nav" aria-label="Primary navigation">
 <div class="nav-inner">
-  <a class="brand" href="#top">Assembly · {{.Registry.PublicBody}}</a>
+  <a class="brand" href="/">Assembly · {{.Registry.PublicBody}}</a>
   <button class="menu-button" id="menuToggle" type="button" aria-expanded="false" aria-controls="navLinks">Menu</button>
   <div class="nav-links" id="navLinks">
-    <a href="#overview">Overview</a>
-    <a href="#proposals">Proposals</a>
-    <a href="#operations">Operations</a>
+    <a href="/#overview">Overview</a>
+    <a href="/#proposals">Proposals</a>
+    <a href="/operations">Operations</a>
     <a href="/registry.json">Registry</a>
-    <a href="#about">About</a>
+    <a href="/#about">About</a>
     <button id="themeToggle" type="button">Switch theme</button>
   </div>
 </div>
 </nav>
 <main id="top">
 <header class="header">
+{{if eq .Mode "operations"}}
+  <p class="eyebrow">Registry operations</p>
+  <h1>{{.Registry.PublicBody}}</h1>
+  <p class="subtitle">Create actors, register proposals, and append lifecycle events. Public records remain readable without authentication.</p>
+{{else}}
   <p class="eyebrow">Public implementation record</p>
   <h1>{{.Registry.Jurisdiction}}</h1>
   <p class="subtitle">Track what was proposed, what was accepted, what changed, what was funded, and what was actually implemented.</p>
+{{end}}
 </header>
 <p class="notice" id="notice" hidden></p>
 
+{{if eq .Mode "dashboard"}}
 <div class="controls" id="overview" aria-label="Dashboard controls">
   <input id="search" type="search" placeholder="Search proposals" aria-label="Search proposals">
   <select id="statusFilter" aria-label="Filter by status">
@@ -418,7 +426,9 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
   <div class="metric"><strong>{{.Summary.OverdueCount}}</strong><span>overdue</span></div>
   <div class="metric"><strong>{{.Percent}}%</strong><span>implemented</span></div>
 </section>
+{{end}}
 
+{{if eq .Mode "operations"}}
 <section class="operations" id="operations" aria-labelledby="operationsTitle">
   <div class="operations-header">
     <div>
@@ -481,7 +491,9 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
     </form>
   </div>
 </section>
+{{end}}
 
+{{if eq .Mode "dashboard"}}
 {{if .Proposals}}
 <div id="proposals">
 {{range .Proposals}}
@@ -515,6 +527,7 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
 {{else}}
 <div class="empty">No proposals are currently registered.</div>
 {{end}}
+{{end}}
 
 </main>
 <footer class="site-footer" id="about">
@@ -527,8 +540,8 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
     <div>
       <span>Record</span>
       <div class="footer-links">
-        <a href="#overview">Overview</a>
-        <a href="#proposals">Proposals</a>
+        <a href="/#overview">Overview</a>
+        <a href="/#proposals">Proposals</a>
         <a href="/registry.json">Registry JSON</a>
       </div>
     </div>
@@ -579,17 +592,19 @@ navLinks.addEventListener('click', (event) => {
 const statusFilter = document.getElementById('statusFilter');
 const search = document.getElementById('search');
 const proposals = [...document.querySelectorAll('.proposal')];
-function applyFilters() {
-  const status = statusFilter.value;
-  const query = search.value.trim().toLowerCase();
-  proposals.forEach((proposal) => {
-    const statusMatches = status === 'all' || proposal.dataset.status === status;
-    const searchMatches = query === '' || proposal.dataset.search.toLowerCase().includes(query);
-    proposal.hidden = !statusMatches || !searchMatches;
-  });
+if (statusFilter && search) {
+  function applyFilters() {
+    const status = statusFilter.value;
+    const query = search.value.trim().toLowerCase();
+    proposals.forEach((proposal) => {
+      const statusMatches = status === 'all' || proposal.dataset.status === status;
+      const searchMatches = query === '' || proposal.dataset.search.toLowerCase().includes(query);
+      proposal.hidden = !statusMatches || !searchMatches;
+    });
+  }
+  statusFilter.addEventListener('change', applyFilters);
+  search.addEventListener('input', applyFilters);
 }
-statusFilter.addEventListener('change', applyFilters);
-search.addEventListener('input', applyFilters);
 const operationTabs = [...document.querySelectorAll('.operation-tab')];
 const operationPanels = [...document.querySelectorAll('.operation-panel')];
 operationTabs.forEach((tab) => {
@@ -604,37 +619,39 @@ operationTabs.forEach((tab) => {
 const eventProposal = document.getElementById('eventProposal');
 const eventStatus = document.getElementById('eventStatus');
 const eventSubmit = document.getElementById('eventSubmit');
-function updateAllowedStatuses() {
-  const selected = eventProposal.selectedOptions[0];
-  const allowed = selected ? selected.dataset.allowed.split(',').filter(Boolean) : [];
-  const transitionHint = document.getElementById('transitionHint');
-  transitionHint.textContent = allowed.length === 0 ? 'This proposal is in a terminal state. No further lifecycle transitions are available.' : '';
-  let firstAllowed = null;
-  [...eventStatus.options].forEach((option) => {
-    const isAllowed = allowed.includes(option.value);
-    option.hidden = !isAllowed;
-    option.disabled = !isAllowed;
-    if (isAllowed && !firstAllowed) firstAllowed = option;
-  });
-  if (firstAllowed) eventStatus.value = firstAllowed.value;
-  eventSubmit.disabled = allowed.length === 0;
+if (eventProposal && eventStatus && eventSubmit) {
+  function updateAllowedStatuses() {
+    const selected = eventProposal.selectedOptions[0];
+    const allowed = selected ? selected.dataset.allowed.split(',').filter(Boolean) : [];
+    const transitionHint = document.getElementById('transitionHint');
+    transitionHint.textContent = allowed.length === 0 ? 'This proposal is in a terminal state. No further lifecycle transitions are available.' : '';
+    let firstAllowed = null;
+    [...eventStatus.options].forEach((option) => {
+      const isAllowed = allowed.includes(option.value);
+      option.hidden = !isAllowed;
+      option.disabled = !isAllowed;
+      if (isAllowed && !firstAllowed) firstAllowed = option;
+    });
+    if (firstAllowed) eventStatus.value = firstAllowed.value;
+    eventSubmit.disabled = allowed.length === 0;
+  }
+  eventProposal.addEventListener('change', updateAllowedStatuses);
+  const evidenceLabelInput = document.getElementById('evidenceLabel');
+  const evidenceUrlInput = document.getElementById('evidenceUrl');
+  function updateEvidenceRequirement() {
+    const required = ['budgeted', 'implemented', 'evaluated'].includes(eventStatus.value);
+    evidenceLabelInput.required = required;
+    evidenceUrlInput.required = required;
+  }
+  eventStatus.addEventListener('change', updateEvidenceRequirement);
+  updateAllowedStatuses();
+  updateEvidenceRequirement();
 }
-eventProposal.addEventListener('change', updateAllowedStatuses);
-const evidenceLabelInput = document.getElementById('evidenceLabel');
-const evidenceUrlInput = document.getElementById('evidenceUrl');
-function updateEvidenceRequirement() {
-  const required = ['budgeted', 'implemented', 'evaluated'].includes(eventStatus.value);
-  evidenceLabelInput.required = required;
-  evidenceUrlInput.required = required;
-}
-eventStatus.addEventListener('change', updateEvidenceRequirement);
-updateAllowedStatuses();
-updateEvidenceRequirement();
 </script>
 </body>
 </html>`
 
-func Dashboard(r lifecycle.Registry, now time.Time) ([]byte, error) {
+func renderPage(r lifecycle.Registry, now time.Time, mode string) ([]byte, error) {
 	views := make([]proposalView, 0)
 	for _, proposal := range r.Proposals {
 		current := lifecycle.CurrentStatus(r, proposal.ID)
@@ -658,6 +675,7 @@ func Dashboard(r lifecycle.Registry, now time.Time) ([]byte, error) {
 	summary := lifecycle.Summarize(r, now)
 	var out bytes.Buffer
 	err = tpl.Execute(&out, page{
+		Mode:      mode,
 		Registry:  r,
 		Summary:   summary,
 		Percent:   int(summary.ImplementationRate*100 + 0.5),
@@ -665,4 +683,12 @@ func Dashboard(r lifecycle.Registry, now time.Time) ([]byte, error) {
 		Proposals: views,
 	})
 	return out.Bytes(), err
+}
+
+func Dashboard(r lifecycle.Registry, now time.Time) ([]byte, error) {
+	return renderPage(r, now, "dashboard")
+}
+
+func Operations(r lifecycle.Registry, now time.Time) ([]byte, error) {
+	return renderPage(r, now, "operations")
 }
