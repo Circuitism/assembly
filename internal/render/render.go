@@ -287,7 +287,27 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
   color: var(--muted);
 }
 .operation-tab.active { background: var(--surface-soft); color: var(--text); }
+.operations-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 34px;
+  align-items: start;
+}
 .operation-panel[hidden] { display: none; }
+.operations-context {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.operations-context h3 {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 630;
+}
+.operations-context ul { margin: 0; padding: 0; list-style: none; }
+.operations-context li { padding: 8px 0; border-top: 1px solid var(--surface-soft); }
+.operations-context strong { display: block; color: var(--text); font-weight: 560; }
+.operations-context span { display: block; font-size: 0.82rem; }
 .operation-panel form {
   display: grid;
   gap: 10px;
@@ -369,6 +389,7 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
   .event { grid-template-columns: 1fr; gap: 4px; }
   .footer-grid { grid-template-columns: 1fr; }
   .operations-header { align-items: stretch; flex-direction: column; }
+  .operations-layout { grid-template-columns: 1fr; }
   .form-row { grid-template-columns: 1fr; }
 }
 </style>
@@ -442,6 +463,8 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
     </div>
   </div>
 
+  <div class="operations-layout">
+  <div class="operation-panels">
   <div class="operation-panel" id="panel-event" role="tabpanel" aria-labelledby="tab-event" data-panel="event">
     <form method="post" action="/events">
       <div class="form-row">
@@ -489,6 +512,21 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
       <label>Public contact<input name="publicContact" type="email" placeholder="Optional public contact"></label>
       <button type="submit">Add actor</button>
     </form>
+  </div>
+  </div>
+
+  <aside class="operations-context" aria-label="Current registry actors">
+    <h3>Accountable actors</h3>
+    {{if .Registry.Actors}}
+    <ul>
+    {{range .Registry.Actors}}
+      <li><strong>{{.Name}}</strong><span>{{.Role}}</span>{{if .PublicContact}}<span>{{.PublicContact}}</span>{{end}}</li>
+    {{end}}
+    </ul>
+    {{else}}
+    <p>No actors are registered yet. Add a steward or implementation authority before creating records.</p>
+    {{end}}
+  </aside>
   </div>
 </section>
 {{end}}

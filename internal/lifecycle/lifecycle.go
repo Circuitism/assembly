@@ -198,6 +198,7 @@ func DeriveState(r Registry, proposalID string, now time.Time) State {
 func Summarize(r Registry, now time.Time) Summary {
 	out := Summary{ByStatus: map[Status]int{}}
 	completed := 0
+	actionable := 0
 	for _, proposal := range r.Proposals {
 		state := DeriveState(r, proposal.ID, now)
 		out.TotalProposals++
@@ -205,12 +206,16 @@ func Summarize(r Registry, now time.Time) Summary {
 		if state.Overdue {
 			out.OverdueCount++
 		}
-		if state.Status == Implemented || state.Status == Evaluated {
+		switch state.Status {
+		case Implemented, Evaluated:
 			completed++
+			actionable++
+		case Accepted, Modified, Budgeted, ImplementationStarted, Stalled:
+			actionable++
 		}
 	}
-	if out.TotalProposals > 0 {
-		out.ImplementationRate = float64(completed) / float64(out.TotalProposals)
+	if actionable > 0 {
+		out.ImplementationRate = float64(completed) / float64(actionable)
 	}
 	return out
 }

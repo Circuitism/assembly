@@ -95,3 +95,28 @@ func TestOverdue(t *testing.T) {
 		t.Fatal("expected overdue state")
 	}
 }
+
+func TestImplementationRateUsesActionableProposals(t *testing.T) {
+	r := Registry{SchemaVersion: "0.1.0", Jurisdiction: "Example City", PublicBody: "Example Council", Actors: []Actor{{ID: "clerk", Name: "Clerk", Role: "steward"}}, Proposals: []Proposal{{ID: "p1", Title: "Implemented", SourceProcess: "PB", SubmittedAt: "2026-01-01T00:00:00Z"}, {ID: "p2", Title: "Rejected", SourceProcess: "PB", SubmittedAt: "2026-01-01T00:00:00Z"}}}
+	for _, input := range []Event{
+		{ID: "p1-e0", ProposalID: "p1", Status: Proposed, OccurredAt: "2026-01-01T00:00:00Z", ActorID: "clerk", Rationale: "Registered."},
+		{ID: "p1-e1", ProposalID: "p1", Status: Acknowledged, OccurredAt: "2026-01-02T00:00:00Z", ActorID: "clerk", Rationale: "Received."},
+		{ID: "p1-e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Accepted."},
+		{ID: "p1-e3", ProposalID: "p1", Status: Budgeted, OccurredAt: "2026-01-04T00:00:00Z", ActorID: "clerk", Rationale: "Budgeted.", EvidenceRefs: []EvidenceRef{{Label: "Budget", URL: "https://example.org/budget"}}},
+		{ID: "p1-e4", ProposalID: "p1", Status: ImplementationStarted, OccurredAt: "2026-01-05T00:00:00Z", ActorID: "clerk", Rationale: "Started."},
+		{ID: "p1-e5", ProposalID: "p1", Status: Implemented, OccurredAt: "2026-01-06T00:00:00Z", ActorID: "clerk", Rationale: "Implemented.", EvidenceRefs: []EvidenceRef{{Label: "Completion", URL: "https://example.org/complete"}}},
+		{ID: "p2-e0", ProposalID: "p2", Status: Proposed, OccurredAt: "2026-01-01T00:00:00Z", ActorID: "clerk", Rationale: "Registered."},
+		{ID: "p2-e1", ProposalID: "p2", Status: Acknowledged, OccurredAt: "2026-01-02T00:00:00Z", ActorID: "clerk", Rationale: "Received."},
+		{ID: "p2-e2", ProposalID: "p2", Status: Rejected, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Rejected."},
+	} {
+		event, err := AppendEvent(r, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Events = append(r.Events, event)
+	}
+	summary := Summarize(r, time.Now())
+	if summary.ImplementationRate != 1 {
+		t.Fatalf("expected rejected proposals to be excluded from implementation rate, got %f", summary.ImplementationRate)
+	}
+}

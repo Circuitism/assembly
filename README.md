@@ -12,7 +12,7 @@ The project exists because deliberation is not self-executing. Evidence on parti
 - derives current status and overdue state;
 - links events through canonical SHA-256 payload hashes;
 - rejects structurally invalid or incomplete registries;
-- produces implementation-rate and overdue summaries.
+- produces implementation-rate and overdue summaries, with implementation rate measured among actionable proposals rather than rejected or merely acknowledged items;
 
 ## What it does not do
 
