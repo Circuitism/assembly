@@ -7,6 +7,7 @@ import (
 	"html"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,7 +77,15 @@ func writeJSON(path string, value any) error {
 func authorizedWrite(request *http.Request, token string) bool {
 	if token == "" {
 		host, _, err := net.SplitHostPort(request.RemoteAddr)
-		return err == nil && (host == "127.0.0.1" || host == "::1" || host == "localhost")
+		if err != nil || (host != "127.0.0.1" && host != "::1" && host != "localhost") {
+			return false
+		}
+		origin := request.Header.Get("Origin")
+		if origin == "" {
+			return true
+		}
+		parsed, err := url.Parse(origin)
+		return err == nil && parsed.Host == request.Host
 	}
 	authorization := request.Header.Get("Authorization")
 	if !strings.HasPrefix(authorization, "Bearer ") {
