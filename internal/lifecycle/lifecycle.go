@@ -57,6 +57,8 @@ type Event struct {
 	ImplementationDeadline string        `json:"implementationDeadline,omitempty"`
 	CostEstimate           string        `json:"costEstimate,omitempty"`
 	ModificationSummary    string        `json:"modificationSummary,omitempty"`
+	CorrectsEventID        string        `json:"correctsEventId,omitempty"`
+	CorrectionSummary      string        `json:"correctionSummary,omitempty"`
 	PreviousHash           string        `json:"previousHash"`
 	Hash                   string        `json:"hash"`
 }
@@ -118,7 +120,25 @@ func validEvidenceRef(ref EvidenceRef) bool {
 	return err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != ""
 }
 
-func blank(value string) bool     { return strings.TrimSpace(value) == "" }
+func blank(value string) bool       { return strings.TrimSpace(value) == "" }
+func IsCorrection(event Event) bool { return event.CorrectsEventID != "" }
+func lifecycleEvents(events []Event) []Event {
+	out := make([]Event, 0, len(events))
+	for _, event := range events {
+		if !IsCorrection(event) {
+			out = append(out, event)
+		}
+	}
+	return out
+}
+func findEvent(events []Event, id string) (Event, bool) {
+	for _, event := range events {
+		if event.ID == id {
+			return event, true
+		}
+	}
+	return Event{}, false
+}
 func validTime(value string) bool { _, err := time.Parse(time.RFC3339, value); return err == nil }
 func ProposalEvents(r Registry, proposalID string) []Event {
 	out := make([]Event, 0)
@@ -165,24 +185,48 @@ func AppendEvent(r Registry, input Event) (Event, error) {
 		return Event{}, fmt.Errorf("unknown proposal %s", input.ProposalID)
 	}
 	events := ProposalEvents(r, input.ProposalID)
+	lifecycleChain := lifecycleEvents(events)
 	current := Proposed
+	if len(lifecycleChain) > 0 {
+		current = lifecycleChain[len(lifecycleChain)-1].Status
+	}
 	previous := "GENESIS"
 	if len(events) > 0 {
-		current = events[len(events)-1].Status
 		previous = events[len(events)-1].Hash
 	}
-	allowed := false
-	if len(events) == 0 {
-		allowed = input.Status == Proposed
+	correctionTargetOccurredAt := ""
+	if IsCorrection(input) {
+		if blank(input.CorrectionSummary) {
+			return Event{}, errors.New("correction events require a correction summary")
+		}
+		target, found := findEvent(events, input.CorrectsEventID)
+		if !found {
+			return Event{}, fmt.Errorf("correction target %s does not exist in this proposal history", input.CorrectsEventID)
+		}
+		if IsCorrection(target) {
+			return Event{}, errors.New("correction events cannot target other corrections")
+		}
+		if target.Status != input.Status {
+			return Event{}, fmt.Errorf("correction status must match corrected event status %s", target.Status)
+		}
+		correctionTargetOccurredAt = target.OccurredAt
 	} else {
-		for _, status := range transitions[current] {
-			if status == input.Status {
-				allowed = true
+		if input.CorrectionSummary != "" {
+			return Event{}, errors.New("correction summaries require a correction target")
+		}
+		allowed := false
+		if len(lifecycleChain) == 0 {
+			allowed = input.Status == Proposed
+		} else {
+			for _, status := range transitions[current] {
+				if status == input.Status {
+					allowed = true
+				}
 			}
 		}
-	}
-	if !allowed {
-		return Event{}, fmt.Errorf("invalid transition from %s to %s", current, input.Status)
+		if !allowed {
+			return Event{}, fmt.Errorf("invalid transition from %s to %s", current, input.Status)
+		}
 	}
 	if !validTime(input.OccurredAt) {
 		return Event{}, errors.New("invalid occurredAt timestamp")
@@ -194,7 +238,11 @@ func AppendEvent(r Registry, input Event) (Event, error) {
 		if !validTime(input.ImplementationDeadline) {
 			return Event{}, errors.New("invalid implementationDeadline timestamp")
 		}
-		occurred, _ := time.Parse(time.RFC3339, input.OccurredAt)
+		referenceTime := input.OccurredAt
+		if correctionTargetOccurredAt != "" {
+			referenceTime = correctionTargetOccurredAt
+		}
+		occurred, _ := time.Parse(time.RFC3339, referenceTime)
 		deadline, _ := time.Parse(time.RFC3339, input.ImplementationDeadline)
 		if deadline.Before(occurred) {
 			return Event{}, errors.New("implementationDeadline cannot precede occurredAt")
@@ -204,7 +252,7 @@ func AppendEvent(r Registry, input Event) (Event, error) {
 		latest, _ := time.Parse(time.RFC3339, events[len(events)-1].OccurredAt)
 		occurred, _ := time.Parse(time.RFC3339, input.OccurredAt)
 		if occurred.Before(latest) {
-			return Event{}, errors.New("occurredAt cannot be earlier than the latest lifecycle event")
+			return Event{}, errors.New("occurredAt cannot be earlier than the latest registry event")
 		}
 	}
 	if input.Status == Modified && blank(input.ModificationSummary) {
@@ -230,7 +278,7 @@ func AppendEvent(r Registry, input Event) (Event, error) {
 	return input, nil
 }
 func DeriveState(r Registry, proposalID string, now time.Time) State {
-	events := ProposalEvents(r, proposalID)
+	events := lifecycleEvents(ProposalEvents(r, proposalID))
 	state := State{ProposalID: proposalID, Status: Proposed}
 	if len(events) == 0 {
 		return state
@@ -332,6 +380,12 @@ func Validate(r Registry) error {
 			return fmt.Errorf("duplicate event id %q", event.ID)
 		}
 		events[event.ID] = true
+		if IsCorrection(event) && blank(event.CorrectionSummary) {
+			return fmt.Errorf("event %s requires a correction summary", event.ID)
+		}
+		if !IsCorrection(event) && event.CorrectionSummary != "" {
+			return fmt.Errorf("event %s has a correction summary without a correction target", event.ID)
+		}
 		if !proposals[event.ProposalID] {
 			return fmt.Errorf("event %s references unknown proposal %q", event.ID, event.ProposalID)
 		}
@@ -348,7 +402,13 @@ func Validate(r Registry) error {
 			if !validTime(event.ImplementationDeadline) {
 				return fmt.Errorf("event %s has invalid implementationDeadline", event.ID)
 			}
-			occurred, _ := time.Parse(time.RFC3339, event.OccurredAt)
+			referenceTime := event.OccurredAt
+			if IsCorrection(event) {
+				if target, found := findEvent(r.Events, event.CorrectsEventID); found {
+					referenceTime = target.OccurredAt
+				}
+			}
+			occurred, _ := time.Parse(time.RFC3339, referenceTime)
 			deadline, _ := time.Parse(time.RFC3339, event.ImplementationDeadline)
 			if deadline.Before(occurred) {
 				return fmt.Errorf("event %s implementationDeadline precedes occurredAt", event.ID)
@@ -372,6 +432,24 @@ func Validate(r Registry) error {
 			return fmt.Errorf("event %s hash mismatch", event.ID)
 		}
 	}
+	for _, event := range r.Events {
+		if !IsCorrection(event) {
+			continue
+		}
+		target, found := findEvent(r.Events, event.CorrectsEventID)
+		if !found {
+			return fmt.Errorf("event %s correction target %q does not exist", event.ID, event.CorrectsEventID)
+		}
+		if target.ProposalID != event.ProposalID {
+			return fmt.Errorf("event %s correction target belongs to another proposal", event.ID)
+		}
+		if IsCorrection(target) {
+			return fmt.Errorf("event %s cannot correct another correction", event.ID)
+		}
+		if target.Status != event.Status {
+			return fmt.Errorf("event %s correction status must match target status %s", event.ID, target.Status)
+		}
+	}
 	for _, proposal := range r.Proposals {
 		chain := ProposalEvents(r, proposal.ID)
 		if len(chain) == 0 {
@@ -379,31 +457,49 @@ func Validate(r Registry) error {
 		}
 		previous := "GENESIS"
 		current := Proposed
+		lifecycleIndex := 0
+		seenEvents := map[string]bool{}
 		for index, event := range chain {
-			if index == 0 && event.Status != Proposed {
-				return fmt.Errorf("event %s must be a proposed genesis event", event.ID)
-			}
 			if event.PreviousHash != previous {
 				return fmt.Errorf("event %s chain mismatch", event.ID)
-			}
-			allowed := len(chain) > 0 && event.ID == chain[0].ID && event.Status == Proposed
-			for _, status := range transitions[current] {
-				if status == event.Status {
-					allowed = true
-				}
-			}
-			if !allowed {
-				return fmt.Errorf("event %s invalid transition from %s to %s", event.ID, current, event.Status)
 			}
 			if index > 0 {
 				priorTime, _ := time.Parse(time.RFC3339, chain[index-1].OccurredAt)
 				eventTime, _ := time.Parse(time.RFC3339, event.OccurredAt)
 				if eventTime.Before(priorTime) {
-					return fmt.Errorf("event %s is earlier than the previous lifecycle event", event.ID)
+					return fmt.Errorf("event %s is earlier than the previous registry event", event.ID)
 				}
 			}
+			if IsCorrection(event) {
+				if !seenEvents[event.CorrectsEventID] {
+					return fmt.Errorf("event %s corrects an event that does not precede it", event.ID)
+				}
+				seenEvents[event.ID] = true
+				previous = event.Hash
+				continue
+			}
+			if lifecycleIndex == 0 {
+				if event.Status != Proposed {
+					return fmt.Errorf("event %s must be a proposed genesis event", event.ID)
+				}
+			} else {
+				allowed := false
+				for _, status := range transitions[current] {
+					if status == event.Status {
+						allowed = true
+					}
+				}
+				if !allowed {
+					return fmt.Errorf("event %s invalid transition from %s to %s", event.ID, current, event.Status)
+				}
+			}
+			seenEvents[event.ID] = true
 			previous = event.Hash
 			current = event.Status
+			lifecycleIndex++
+		}
+		if lifecycleIndex == 0 {
+			return fmt.Errorf("proposal %q has no proposed genesis event", proposal.ID)
 		}
 	}
 	return nil
@@ -416,7 +512,7 @@ func AllowedTransitions(status Status) []Status {
 }
 
 func CurrentStatus(registry Registry, proposalID string) Status {
-	events := ProposalEvents(registry, proposalID)
+	events := lifecycleEvents(ProposalEvents(registry, proposalID))
 	if len(events) == 0 {
 		return Proposed
 	}

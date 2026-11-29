@@ -16,6 +16,12 @@ Implementation accountability distinguishes current overdue states from work com
 
 Post-acceptance modification is representable because implementation agreements often change after acceptance. Active lifecycle states may transition to `modified`, and every modification requires a public summary of what changed.
 
+## Corrections
+
+Corrections are hash-linked events that reference a prior event through `correctsEventId`. A correction must explain the correction in `correctionSummary`, must use the same lifecycle status as the event it corrects, and does not advance the lifecycle state machine. The original event remains visible; the correction annotates the public record rather than rewriting canonical history.
+
+Corrections are annotations, not silent replacement of derived state. Consumers should display both the original event and its correction. A future protocol revision may add machine-readable field-level correction masks for automated state resolution.
+
 ## Evidence model
 
 Every lifecycle event requires a public rationale. Evidence references are optional for low-stakes administrative transitions but required for `budgeted`, `implemented`, and `evaluated` claims. Evidence should be concrete: resolutions, minutes, budgets, procurement records, implementation photographs or inspection reports only when privacy-safe, independent evaluations, and participant follow-up records.
@@ -32,7 +38,7 @@ Prefer institutional actors over named individuals. Do not include participant a
 
 ## Known limitations
 
-- correction/redaction events are specified as a design direction but not implemented yet;
+- corrections are hash-linked annotations, but field-level automatic state resolution is not implemented yet;
 - no multi-writer concurrency model yet;
 - no cryptographic signatures or transparency log yet;
 - no jurisdiction-specific legal records integration yet;

@@ -494,6 +494,7 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
     </div>
     <div class="operation-tabs" role="tablist" aria-label="Registry operations">
       <button class="operation-tab active" id="tab-event" role="tab" aria-selected="true" aria-controls="panel-event" type="button" data-operation="event">Record event</button>
+      <button class="operation-tab" id="tab-correction" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-correction" type="button" data-operation="correction">Correct event</button>
       <button class="operation-tab" id="tab-proposal" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-proposal" type="button" data-operation="proposal">Add proposal</button>
       <button class="operation-tab" id="tab-actor" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-actor" type="button" data-operation="actor">Add actor</button>
       <button class="operation-tab" id="tab-import" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-import" type="button" data-operation="import">Import events</button>
@@ -527,6 +528,30 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
         <label>Evidence URL<input id="evidenceUrl" name="evidenceUrl" type="url" aria-describedby="evidenceHint" placeholder="https://"></label>
       </div>
       <button id="eventSubmit" type="submit">Record event</button>
+    </form>
+  </div>
+
+  <div class="operation-panel" id="panel-correction" role="tabpanel" aria-labelledby="tab-correction" data-panel="correction" hidden>
+    {{if not .Proposals}}<p class="setup-hint">Register a proposal and lifecycle event before correcting records.</p>{{end}}
+    <form method="post" action="/corrections">
+      <label>Event to correct<select id="correctionTarget" name="correctsEventId" aria-describedby="correctionTargetHint" required>{{range .Proposals}}{{$proposal := .}}{{range .Events}}{{if eq .CorrectsEventID ""}}<option value="{{.ID}}" data-status="{{.Status}}">{{$proposal.Proposal.Title}} · {{statusLabel .Status}} · {{eventDate .OccurredAt}} · {{.ID}}</option>{{end}}{{end}}{{end}}</select></label>
+      <p class="form-hint" id="correctionTargetHint">Corrections preserve the original event and do not advance the lifecycle.</p>
+      <label>Actor<select name="actorId" required>{{range .Registry.Actors}}<option value="{{.ID}}">{{.Name}} · {{.Role}}</option>{{end}}</select></label>
+      <label>Correction summary<textarea name="correctionSummary" required placeholder="Explain what was wrong and why this correction is needed"></textarea></label>
+      <label>Corrected public rationale<textarea name="rationale" required placeholder="Replacement public rationale for the corrected event"></textarea></label>
+      <div class="form-row">
+        <label>Correction time<input name="occurredAt" type="datetime-local" aria-describedby="correctionTimeHint"></label>
+        <label>Implementation deadline<input id="correctionDeadline" name="implementationDeadline" type="datetime-local" aria-describedby="correctionTimeHint"></label>
+      </div>
+      <p class="form-hint" id="correctionTimeHint">Correction time is entered in local time. Deadline availability depends on the corrected event status.</p>
+      <label>Cost estimate<input name="costEstimate" placeholder="Optional corrected public cost estimate"></label>
+      <label>Modification summary<input id="correctionModification" name="modificationSummary" placeholder="Required when correcting a modified event"></label>
+      <p class="form-hint" id="correctionEvidenceHint">Evidence is required when correcting budgeted, implemented, or evaluated claims.</p>
+      <div class="form-row">
+        <label>Evidence label<input id="correctionEvidenceLabel" name="evidenceLabel" aria-describedby="correctionEvidenceHint" placeholder="Council minutes, budget line, evaluation"></label>
+        <label>Evidence URL<input id="correctionEvidenceUrl" name="evidenceUrl" type="url" aria-describedby="correctionEvidenceHint" placeholder="https://"></label>
+      </div>
+      <button type="submit">Record correction</button>
     </form>
   </div>
 
@@ -606,10 +631,11 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
   {{if .Proposal.EvidenceRefs}}<div class="evidence proposal-evidence">{{range .Proposal.EvidenceRefs}}<a href="{{.URL}}">{{.Label}}</a>{{end}}</div>{{end}}
   <ol class="timeline">
   {{range .Events}}
-    <li class="event">
+    <li class="event" id="event-{{.ID}}">
       <div class="event-date"><time datetime="{{.OccurredAt}}">{{eventDate .OccurredAt}}</time><span>{{eventTime .OccurredAt}}</span></div>
       <div>
-        <p class="event-status">{{statusLabel .Status}}</p>
+        <p class="event-status">{{if .CorrectsEventID}}Correction{{else}}{{statusLabel .Status}}{{end}}{{with correctionFor .ID}} · <a href="#event-{{.}}">corrected</a>{{end}}</p>
+        {{if .CorrectsEventID}}<p class="details">Corrects <a href="#event-{{.CorrectsEventID}}">{{.CorrectsEventID}}</a></p><p class="details">Correction: {{.CorrectionSummary}}</p><p class="details">Corrected rationale</p>{{end}}
         <p>{{.Rationale}}</p>
         <p class="details">Recorded by {{actorName .ActorID}}</p>
         {{if .ModificationSummary}}<p class="details">Modification: {{.ModificationSummary}}</p>{{end}}
@@ -664,6 +690,7 @@ const savedMessages = {
   proposal: 'Proposal registered with a proposed genesis event.',
   event: 'Lifecycle event recorded and hash-linked.',
   import: 'Lifecycle events imported and hash-linked.',
+  correction: 'Correction recorded and hash-linked.',
   settings: 'Registry settings saved.'
 };
 if (saved && savedMessages[saved]) {
@@ -748,6 +775,29 @@ operationTabs.forEach((tab, index) => {
     operationPanels.forEach((panel) => { panel.hidden = panel.dataset.panel !== tab.dataset.operation; });
   });
 });
+const correctionTarget = document.getElementById('correctionTarget');
+if (correctionTarget) {
+  const correctionDeadline = document.getElementById('correctionDeadline');
+  const correctionModification = document.getElementById('correctionModification');
+  const correctionEvidenceLabel = document.getElementById('correctionEvidenceLabel');
+  const correctionEvidenceUrl = document.getElementById('correctionEvidenceUrl');
+  const correctionTargetHint = document.getElementById('correctionTargetHint');
+  function updateCorrectionFields() {
+    const selected = correctionTarget.selectedOptions[0];
+    const status = selected ? selected.dataset.status : '';
+    const evidenceRequired = ['budgeted', 'implemented', 'evaluated'].includes(status);
+    correctionEvidenceLabel.required = evidenceRequired;
+    correctionEvidenceUrl.required = evidenceRequired;
+    const modified = status === 'modified';
+    correctionModification.disabled = !modified;
+    correctionModification.required = modified;
+    const deadlineAllowed = ['accepted', 'modified', 'budgeted', 'implementation_started', 'stalled'].includes(status);
+    correctionDeadline.disabled = !deadlineAllowed;
+    correctionTargetHint.textContent = status ? 'This correction preserves status ' + status.replaceAll('_', ' ') + ' and does not advance the lifecycle.' : 'Corrections preserve the original event and do not advance the lifecycle.';
+  }
+  correctionTarget.addEventListener('change', updateCorrectionFields);
+  updateCorrectionFields();
+}
 const eventProposal = document.getElementById('eventProposal');
 const eventStatus = document.getElementById('eventStatus');
 const eventSubmit = document.getElementById('eventSubmit');
@@ -811,6 +861,14 @@ func renderPage(r lifecycle.Registry, now time.Time, mode string) ([]byte, error
 		"eventDate":   eventDate,
 		"eventTime":   eventTime,
 		"joinStrings": joinStrings,
+		"correctionFor": func(id string) string {
+			for _, event := range r.Events {
+				if event.CorrectsEventID == id {
+					return event.ID
+				}
+			}
+			return ""
+		},
 		"actorName": func(id string) string {
 			for _, actor := range r.Actors {
 				if actor.ID == id {

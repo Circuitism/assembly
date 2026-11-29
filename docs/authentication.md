@@ -122,7 +122,7 @@ Optional event signing can add a fourth layer: the institution signs the canonic
 
 ## Corrections and deletion
 
-Canonical history must not be rewritten through normal operations. Corrections should be new events or metadata annotations that preserve the original claim and explain the correction.
+Canonical history must not be rewritten through normal operations. Correction events are implemented as hash-linked annotations that preserve the original claim, reference the corrected event, explain the correction, and do not advance lifecycle state.
 
 Deletion should be limited to legally required privacy corrections and should still leave a non-sensitive tombstone indicating that a redaction occurred.
 

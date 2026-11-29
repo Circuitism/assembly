@@ -10,7 +10,7 @@ The project exists because deliberation is not self-executing. Evidence on parti
 - records lifecycle events with accountable actors, dates, rationale, evidence links, deadlines, and cost estimates;
 - enforces explicit lifecycle transitions;
 - derives current status and overdue state;
-- links events through canonical SHA-256 payload hashes;
+- links events through deterministic SHA-256 payload hashes, including correction annotations;
 - rejects structurally invalid or incomplete registries;
 - produces implementation-rate and overdue summaries, with implementation rate measured among actionable proposals rather than rejected or merely acknowledged items;
 
@@ -99,7 +99,7 @@ cp data/sample-registry.json data/local-registry.json
 go run ./cmd/tracker serve data/local-registry.json localhost:8080
 ```
 
-Public reads require no authentication. The public dashboard remains at `GET /`; local registry operations are separated at `GET /operations` and restricted to loopback clients. On localhost, the operations interface can create actors, register proposals, record lifecycle events, import historical events, and update registry settings through HTML forms. Form writes are restricted to loopback clients when no development token is configured, and browser-originated requests must be same-origin to reduce cross-site form submission risk. Responses include restrictive security headers, and JSON/upload endpoints have request-size limits.
+Public reads require no authentication. The public dashboard remains at `GET /`; local registry operations are separated at `GET /operations` and restricted to loopback clients. On localhost, the operations interface can create actors, register proposals, record lifecycle events, correct events without rewriting history, import historical events, and update registry settings through HTML forms. Form writes are restricted to loopback clients when no development token is configured, and browser-originated requests must be same-origin to reduce cross-site form submission risk. Responses include restrictive security headers, and JSON/upload endpoints have request-size limits.
 
 The JSON write endpoint is:
 

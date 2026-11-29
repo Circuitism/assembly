@@ -221,6 +221,56 @@ func eventFromForm(r *http.Request, now time.Time) (lifecycle.Event, error) {
 	}, nil
 }
 
+func correctionFromForm(r *http.Request, registry lifecycle.Registry, now time.Time) (lifecycle.Event, error) {
+	targetID := strings.TrimSpace(r.FormValue("correctsEventId"))
+	var target lifecycle.Event
+	found := false
+	for _, event := range registry.Events {
+		if event.ID == targetID {
+			target = event
+			found = true
+			break
+		}
+	}
+	if !found {
+		return lifecycle.Event{}, fmt.Errorf("choose an existing event to correct")
+	}
+	evidence := make([]lifecycle.EvidenceRef, 0)
+	label := strings.TrimSpace(r.FormValue("evidenceLabel"))
+	evidenceURL := strings.TrimSpace(r.FormValue("evidenceUrl"))
+	if (label == "") != (evidenceURL == "") {
+		return lifecycle.Event{}, fmt.Errorf("evidence label and URL must be provided together")
+	}
+	if label != "" {
+		evidence = append(evidence, lifecycle.EvidenceRef{Label: label, URL: evidenceURL})
+	}
+	occurredAt, err := formTime(r.FormValue("occurredAt"))
+	if err != nil {
+		return lifecycle.Event{}, err
+	}
+	if occurredAt == "" {
+		occurredAt = now.UTC().Format(time.RFC3339)
+	}
+	deadline, err := formTime(r.FormValue("implementationDeadline"))
+	if err != nil {
+		return lifecycle.Event{}, err
+	}
+	return lifecycle.Event{
+		ID:                     newID("evt"),
+		ProposalID:             target.ProposalID,
+		Status:                 target.Status,
+		OccurredAt:             occurredAt,
+		ActorID:                strings.TrimSpace(r.FormValue("actorId")),
+		Rationale:              strings.TrimSpace(r.FormValue("rationale")),
+		ImplementationDeadline: deadline,
+		CostEstimate:           strings.TrimSpace(r.FormValue("costEstimate")),
+		ModificationSummary:    strings.TrimSpace(r.FormValue("modificationSummary")),
+		CorrectsEventID:        targetID,
+		CorrectionSummary:      strings.TrimSpace(r.FormValue("correctionSummary")),
+		EvidenceRefs:           evidence,
+	}, nil
+}
+
 func parseLimitedForm(w http.ResponseWriter, r *http.Request) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	return r.ParseForm()
@@ -267,6 +317,40 @@ func serve(path, address string) error {
 	var writeMutex sync.Mutex
 	writeToken := os.Getenv("ASSEMBLY_DEV_WRITE_TOKEN")
 	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/corrections" {
+			if !authorizedWrite(r, writeToken) {
+				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if err := parseLimitedForm(w, r); err != nil {
+				writeFormError(w, http.StatusBadRequest, "The submitted form could not be read. Check the fields and try again.")
+				return
+			}
+			writeMutex.Lock()
+			defer writeMutex.Unlock()
+			registry, err := load(path)
+			if err != nil {
+				writeFormError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			input, err := correctionFromForm(r, registry, time.Now().UTC())
+			if err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			event, err := lifecycle.AppendEvent(registry, input)
+			if err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			registry.Events = append(registry.Events, event)
+			if err := persistRegistry(path, registry); err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			http.Redirect(w, r, "/operations?saved=correction", http.StatusSeeOther)
+			return
+		}
 		if r.Method == http.MethodPost && r.URL.Path == "/settings" {
 			if !authorizedWrite(r, writeToken) {
 				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)

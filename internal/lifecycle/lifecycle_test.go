@@ -187,3 +187,43 @@ func TestAcceptedProposalCanBeModified(t *testing.T) {
 		t.Fatalf("expected accepted proposal to be publicly modifiable, got %v", err)
 	}
 }
+
+func TestCorrectionDoesNotAdvanceLifecycle(t *testing.T) {
+	r := testRegistry(t)
+	accepted, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Accepted."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Events = append(r.Events, accepted)
+	correction, err := AppendEvent(r, Event{ID: "e3", ProposalID: "p1", Status: Acknowledged, OccurredAt: "2026-01-04T00:00:00Z", ActorID: "clerk", Rationale: "Corrected acknowledgment rationale.", CorrectsEventID: "e1", CorrectionSummary: "The original acknowledgment omitted the responsible office."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Events = append(r.Events, correction)
+	if CurrentStatus(r, "p1") != Accepted {
+		t.Fatalf("expected correction to leave lifecycle status unchanged, got %s", CurrentStatus(r, "p1"))
+	}
+	_, err = AppendEvent(r, Event{ID: "e4", ProposalID: "p1", Status: Budgeted, OccurredAt: "2026-01-05T00:00:00Z", ActorID: "clerk", Rationale: "Budgeted.", EvidenceRefs: []EvidenceRef{{Label: "Budget", URL: "https://example.org/budget"}}})
+	if err != nil {
+		t.Fatalf("expected lifecycle transition after correction to use corrected chain state, got %v", err)
+	}
+	if err := Validate(r); err != nil {
+		t.Fatalf("expected correction chain to validate, got %v", err)
+	}
+}
+
+func TestCorrectionValidation(t *testing.T) {
+	r := testRegistry(t)
+	_, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Acknowledged, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Corrected.", CorrectsEventID: "e1"})
+	if err == nil {
+		t.Fatal("expected correction without a correction summary to be rejected")
+	}
+	_, err = AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Acknowledged, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Corrected.", CorrectsEventID: "missing", CorrectionSummary: "Missing target."})
+	if err == nil {
+		t.Fatal("expected correction with a missing target to be rejected")
+	}
+	_, err = AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Corrected.", CorrectsEventID: "e1", CorrectionSummary: "Wrong status."})
+	if err == nil {
+		t.Fatal("expected correction status mismatch to be rejected")
+	}
+}
