@@ -460,6 +460,7 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
       <button class="operation-tab active" id="tab-event" role="tab" aria-selected="true" aria-controls="panel-event" type="button" data-operation="event">Record event</button>
       <button class="operation-tab" id="tab-proposal" role="tab" aria-selected="false" aria-controls="panel-proposal" type="button" data-operation="proposal">Add proposal</button>
       <button class="operation-tab" id="tab-actor" role="tab" aria-selected="false" aria-controls="panel-actor" type="button" data-operation="actor">Add actor</button>
+      <button class="operation-tab" id="tab-import" role="tab" aria-selected="false" aria-controls="panel-import" type="button" data-operation="import">Import events</button>
     </div>
   </div>
 
@@ -511,6 +512,14 @@ code { display: block; margin-top: 6px; word-break: break-all; font-size: 0.72re
       </div>
       <label>Public contact<input name="publicContact" type="email" placeholder="Optional public contact"></label>
       <button type="submit">Add actor</button>
+    </form>
+  </div>
+
+  <div class="operation-panel" id="panel-import" role="tabpanel" aria-labelledby="tab-import" data-panel="import" hidden>
+    <form method="post" action="/import-events" enctype="multipart/form-data">
+      <label>Lifecycle events JSON<input name="eventsFile" type="file" accept="application/json,.json" required></label>
+      <p class="form-hint">Upload a chronological array of lifecycle events. The import is validated and rejected atomically if any transition is invalid.</p>
+      <button type="submit">Import events</button>
     </form>
   </div>
   </div>
@@ -600,10 +609,11 @@ const saved = new URLSearchParams(location.search).get('saved');
 const savedMessages = {
   actor: 'Actor added to the registry.',
   proposal: 'Proposal registered with a proposed genesis event.',
-  event: 'Lifecycle event recorded and hash-linked.'
+  event: 'Lifecycle event recorded and hash-linked.',
+  import: 'Lifecycle events imported and hash-linked.'
 };
 if (saved && savedMessages[saved]) {
-  notice.textContent = savedMessages[saved];
+  notice.textContent = saved === 'import' ? savedMessages[saved] + ' (' + (new URLSearchParams(location.search).get('count') || 0) + ' events)' : savedMessages[saved];
   notice.hidden = false;
   history.replaceState(null, '', location.pathname + location.hash);
 }

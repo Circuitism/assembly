@@ -41,7 +41,7 @@ func TestOperationsPageIncludesWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Registry operations", "Accountable actors", "Record event", "Add proposal", "Add actor", "data-allowed"} {
+	for _, expected := range []string{"Registry operations", "Accountable actors", "Record event", "Add proposal", "Add actor", "Import events", "data-allowed"} {
 		if !strings.Contains(string(html), expected) {
 			t.Fatalf("operations page missing %q", expected)
 		}

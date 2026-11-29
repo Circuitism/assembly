@@ -62,7 +62,7 @@ Append a lifecycle event:
 go run ./cmd/tracker append data/sample-registry.json data/example-event.json
 ```
 
-Import a chronological JSON array of lifecycle events atomically:
+Import a chronological JSON array of lifecycle events atomically through the operations interface or CLI:
 
 ```bash
 go run ./cmd/tracker import data/local-registry.json events.json

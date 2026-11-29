@@ -179,6 +179,17 @@ func writeFormError(w http.ResponseWriter, status int, message string) {
 	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unable to save record</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f6f5;color:#181818;font-family:ui-sans-serif,system-ui,sans-serif}main{width:min(560px,calc(100%% - 32px))}h1{margin:0 0 10px;font-size:1.5rem}p{color:#666}a{color:inherit}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}p{color:#aaa}}</style></head><body><main><h1>Unable to save record</h1><p>%s</p><p><a href="/operations">Return to operations</a></p></main></body></html>`, html.EscapeString(message))
 }
 
+func importEvents(registry lifecycle.Registry, inputs []lifecycle.Event) (lifecycle.Registry, int, error) {
+	for _, input := range inputs {
+		event, err := lifecycle.AppendEvent(registry, input)
+		if err != nil {
+			return registry, 0, fmt.Errorf("event %s: %w", input.ID, err)
+		}
+		registry.Events = append(registry.Events, event)
+	}
+	return registry, len(inputs), nil
+}
+
 func persistRegistry(path string, registry lifecycle.Registry) error {
 	if err := lifecycle.Validate(registry); err != nil {
 		return err
@@ -190,6 +201,45 @@ func serve(path, address string) error {
 	var writeMutex sync.Mutex
 	writeToken := os.Getenv("ASSEMBLY_DEV_WRITE_TOKEN")
 	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/import-events" {
+			if !authorizedWrite(r, writeToken) {
+				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if err := r.ParseMultipartForm(10 << 20); err != nil {
+				writeFormError(w, http.StatusBadRequest, "The upload could not be read. Use a JSON file under 10 MB.")
+				return
+			}
+			file, _, err := r.FormFile("eventsFile")
+			if err != nil {
+				writeFormError(w, http.StatusBadRequest, "Choose a JSON file containing an array of lifecycle events.")
+				return
+			}
+			defer file.Close()
+			var inputs []lifecycle.Event
+			if err := json.NewDecoder(file).Decode(&inputs); err != nil {
+				writeFormError(w, http.StatusBadRequest, "The file must contain a JSON array of lifecycle events.")
+				return
+			}
+			writeMutex.Lock()
+			defer writeMutex.Unlock()
+			registry, err := load(path)
+			if err != nil {
+				writeFormError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			updated, count, err := importEvents(registry, inputs)
+			if err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if err := persistRegistry(path, updated); err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			http.Redirect(w, r, fmt.Sprintf("/operations?saved=import&count=%d", count), http.StatusSeeOther)
+			return
+		}
 		if r.Method == http.MethodPost && r.URL.Path == "/actors" {
 			if !authorizedWrite(r, writeToken) {
 				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
@@ -462,17 +512,14 @@ func main() {
 		if err := json.Unmarshal(data, &inputs); err != nil {
 			fatal(err)
 		}
-		for _, input := range inputs {
-			event, err := lifecycle.AppendEvent(registry, input)
-			if err != nil {
-				fatal(fmt.Errorf("event %s: %w", input.ID, err))
-			}
-			registry.Events = append(registry.Events, event)
-		}
-		if err := persistRegistry(path, registry); err != nil {
+		updated, count, err := importEvents(registry, inputs)
+		if err != nil {
 			fatal(err)
 		}
-		fmt.Printf("Imported %d events\n", len(inputs))
+		if err := persistRegistry(path, updated); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("Imported %d events\n", count)
 	case "template":
 		input := lifecycle.Event{ID: "evt-000", ProposalID: "proposal-id", Status: lifecycle.Acknowledged, OccurredAt: time.Now().UTC().Format(time.RFC3339), ActorID: "actor-id", Rationale: "Public explanation of this lifecycle transition.", EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Evidence label", URL: "https://example.org/evidence"}}}
 		if err := writeJSON(path, input); err != nil {
