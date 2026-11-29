@@ -25,6 +25,7 @@ func usage() {
   tracker summarize <registry.json>
   tracker render <registry.json> <output.html>
   tracker append <registry.json> <event.json>
+  tracker import <registry.json> <events.json>
   tracker template <event-output.json>
   tracker publish <registry.json> <output-dir>
   tracker serve <registry.json> <address>
@@ -440,10 +441,38 @@ func main() {
 			fatal(err)
 		}
 		registry.Events = append(registry.Events, event)
-		if err := writeJSON(path, registry); err != nil {
+		if err := persistRegistry(path, registry); err != nil {
 			fatal(err)
 		}
 		fmt.Printf("Appended event %s\n", event.ID)
+	case "import":
+		if len(os.Args) < 4 {
+			usage()
+			os.Exit(1)
+		}
+		registry, err := load(path)
+		if err != nil {
+			fatal(err)
+		}
+		data, err := os.ReadFile(os.Args[3])
+		if err != nil {
+			fatal(err)
+		}
+		var inputs []lifecycle.Event
+		if err := json.Unmarshal(data, &inputs); err != nil {
+			fatal(err)
+		}
+		for _, input := range inputs {
+			event, err := lifecycle.AppendEvent(registry, input)
+			if err != nil {
+				fatal(fmt.Errorf("event %s: %w", input.ID, err))
+			}
+			registry.Events = append(registry.Events, event)
+		}
+		if err := persistRegistry(path, registry); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("Imported %d events\n", len(inputs))
 	case "template":
 		input := lifecycle.Event{ID: "evt-000", ProposalID: "proposal-id", Status: lifecycle.Acknowledged, OccurredAt: time.Now().UTC().Format(time.RFC3339), ActorID: "actor-id", Rationale: "Public explanation of this lifecycle transition.", EvidenceRefs: []lifecycle.EvidenceRef{{Label: "Evidence label", URL: "https://example.org/evidence"}}}
 		if err := writeJSON(path, input); err != nil {

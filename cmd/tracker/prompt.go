@@ -124,7 +124,7 @@ func appendGuidedEvent(path string, input io.Reader, output io.Writer) error {
 		return err
 	}
 	registry.Events = append(registry.Events, event)
-	if err := writeJSON(path, registry); err != nil {
+	if err := persistRegistry(path, registry); err != nil {
 		return err
 	}
 	fmt.Fprintf(output, "Appended event %s\n", event.ID)
