@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -68,36 +69,56 @@ type Registry struct {
 	Events        []Event    `json:"events"`
 }
 type State struct {
-	ProposalID string
-	Status     Status
-	Deadline   string
-	Overdue    bool
+	ProposalID    string
+	Status        Status
+	Deadline      string
+	Overdue       bool
+	CompletedLate bool
 }
 type Summary struct {
-	TotalProposals, OverdueCount int
-	ByStatus                     map[Status]int
-	ImplementationRate           float64
+	TotalProposals, OverdueCount, CompletedLateCount int
+	ByStatus                                         map[Status]int
+	ImplementationRate                               float64
 }
 
 var transitions = map[Status][]Status{
 	Proposed: {Acknowledged, Withdrawn}, Acknowledged: {Accepted, Modified, Rejected, Withdrawn},
-	Accepted: {Budgeted, ImplementationStarted, Stalled, Withdrawn}, Modified: {Accepted, Budgeted, ImplementationStarted, Stalled, Withdrawn},
-	Budgeted: {ImplementationStarted, Stalled, Withdrawn}, ImplementationStarted: {Implemented, Stalled},
-	Stalled: {ImplementationStarted, Rejected, Withdrawn}, Implemented: {Evaluated}, Rejected: {}, Evaluated: {}, Withdrawn: {},
+	Accepted: {Modified, Budgeted, ImplementationStarted, Stalled, Withdrawn}, Modified: {Accepted, Budgeted, ImplementationStarted, Stalled, Withdrawn},
+	Budgeted: {Modified, ImplementationStarted, Stalled, Withdrawn}, ImplementationStarted: {Modified, Implemented, Stalled},
+	Stalled: {Modified, ImplementationStarted, Rejected, Withdrawn}, Implemented: {Evaluated}, Rejected: {}, Evaluated: {}, Withdrawn: {},
+}
+
+func validStatus(status Status) bool {
+	switch status {
+	case Proposed, Acknowledged, Accepted, Modified, Rejected, Budgeted, ImplementationStarted, Stalled, Implemented, Evaluated, Withdrawn:
+		return true
+	default:
+		return false
+	}
 }
 
 func evidenceRequired(status Status) bool {
 	return status == Budgeted || status == Implemented || status == Evaluated
 }
 
+func deadlineAllowed(status Status) bool {
+	switch status {
+	case Accepted, Modified, Budgeted, ImplementationStarted, Stalled:
+		return true
+	default:
+		return false
+	}
+}
+
 func validEvidenceRef(ref EvidenceRef) bool {
-	if ref.Label == "" || ref.URL == "" {
+	if blank(ref.Label) || blank(ref.URL) {
 		return false
 	}
 	parsed, err := url.Parse(ref.URL)
 	return err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != ""
 }
 
+func blank(value string) bool     { return strings.TrimSpace(value) == "" }
 func validTime(value string) bool { _, err := time.Parse(time.RFC3339, value); return err == nil }
 func ProposalEvents(r Registry, proposalID string) []Event {
 	out := make([]Event, 0)
@@ -118,6 +139,22 @@ func HashEvent(e Event) string {
 	return hex.EncodeToString(sum[:])
 }
 func AppendEvent(r Registry, input Event) (Event, error) {
+	if blank(input.ID) || blank(input.ProposalID) || blank(input.ActorID) || blank(input.Rationale) {
+		return Event{}, errors.New("events require id, proposalId, actorId, and rationale")
+	}
+	if !validStatus(input.Status) {
+		return Event{}, fmt.Errorf("unknown lifecycle status %q", input.Status)
+	}
+	for _, existing := range r.Events {
+		if existing.ID == input.ID {
+			return Event{}, fmt.Errorf("duplicate event id %q", input.ID)
+		}
+	}
+	for _, ref := range input.EvidenceRefs {
+		if !validEvidenceRef(ref) {
+			return Event{}, fmt.Errorf("event %s has invalid evidence reference", input.ID)
+		}
+	}
 	proposalExists := false
 	for _, proposal := range r.Proposals {
 		if proposal.ID == input.ProposalID {
@@ -150,6 +187,19 @@ func AppendEvent(r Registry, input Event) (Event, error) {
 	if !validTime(input.OccurredAt) {
 		return Event{}, errors.New("invalid occurredAt timestamp")
 	}
+	if input.ImplementationDeadline != "" {
+		if !deadlineAllowed(input.Status) {
+			return Event{}, fmt.Errorf("implementationDeadline is not valid for status %s", input.Status)
+		}
+		if !validTime(input.ImplementationDeadline) {
+			return Event{}, errors.New("invalid implementationDeadline timestamp")
+		}
+		occurred, _ := time.Parse(time.RFC3339, input.OccurredAt)
+		deadline, _ := time.Parse(time.RFC3339, input.ImplementationDeadline)
+		if deadline.Before(occurred) {
+			return Event{}, errors.New("implementationDeadline cannot precede occurredAt")
+		}
+	}
 	if len(events) > 0 {
 		latest, _ := time.Parse(time.RFC3339, events[len(events)-1].OccurredAt)
 		occurred, _ := time.Parse(time.RFC3339, input.OccurredAt)
@@ -157,8 +207,11 @@ func AppendEvent(r Registry, input Event) (Event, error) {
 			return Event{}, errors.New("occurredAt cannot be earlier than the latest lifecycle event")
 		}
 	}
-	if input.Status == Modified && input.ModificationSummary == "" {
+	if input.Status == Modified && blank(input.ModificationSummary) {
 		return Event{}, errors.New("modified events require a modification summary")
+	}
+	if input.Status != Modified && !blank(input.ModificationSummary) {
+		return Event{}, errors.New("modification summaries are only valid for modified events")
 	}
 	if evidenceRequired(input.Status) && len(input.EvidenceRefs) == 0 {
 		return Event{}, fmt.Errorf("%s events require at least one evidence reference", input.Status)
@@ -193,6 +246,16 @@ func DeriveState(r Registry, proposalID string, now time.Time) State {
 	active := map[Status]bool{Accepted: true, Modified: true, Budgeted: true, ImplementationStarted: true, Stalled: true}
 	deadline, err := time.Parse(time.RFC3339, state.Deadline)
 	state.Overdue = active[last.Status] && err == nil && deadline.Before(now)
+	if (last.Status == Implemented || last.Status == Evaluated) && err == nil {
+		for _, event := range events {
+			if event.Status != Implemented {
+				continue
+			}
+			implementedAt, implementationErr := time.Parse(time.RFC3339, event.OccurredAt)
+			state.CompletedLate = implementationErr == nil && implementedAt.After(deadline)
+			break
+		}
+	}
 	return state
 }
 func Summarize(r Registry, now time.Time) Summary {
@@ -205,6 +268,9 @@ func Summarize(r Registry, now time.Time) Summary {
 		out.ByStatus[state.Status]++
 		if state.Overdue {
 			out.OverdueCount++
+		}
+		if state.CompletedLate {
+			out.CompletedLateCount++
 		}
 		switch state.Status {
 		case Implemented, Evaluated:
@@ -230,7 +296,7 @@ func Validate(r Registry) error {
 	proposals := map[string]bool{}
 	events := map[string]bool{}
 	for _, actor := range r.Actors {
-		if actor.ID == "" || actor.Name == "" || actor.Role == "" {
+		if blank(actor.ID) || blank(actor.Name) || blank(actor.Role) {
 			return errors.New("actors require id, name, and role")
 		}
 		if actors[actor.ID] {
@@ -239,8 +305,8 @@ func Validate(r Registry) error {
 		actors[actor.ID] = true
 	}
 	for _, proposal := range r.Proposals {
-		if proposal.ID == "" || proposal.Title == "" || proposal.SourceProcess == "" {
-			return fmt.Errorf("proposal %q requires id, title, and sourceProcess", proposal.ID)
+		if blank(proposal.ID) || blank(proposal.Title) || blank(proposal.Summary) || blank(proposal.SourceProcess) {
+			return fmt.Errorf("proposal %q requires id, title, summary, and sourceProcess", proposal.ID)
 		}
 		if proposals[proposal.ID] {
 			return fmt.Errorf("duplicate proposal id %q", proposal.ID)
@@ -256,8 +322,11 @@ func Validate(r Registry) error {
 		proposals[proposal.ID] = true
 	}
 	for _, event := range r.Events {
-		if event.ID == "" || event.ProposalID == "" || event.ActorID == "" || event.Rationale == "" {
+		if blank(event.ID) || blank(event.ProposalID) || blank(event.ActorID) || blank(event.Rationale) {
 			return fmt.Errorf("event %s is incomplete", event.ID)
+		}
+		if !validStatus(event.Status) {
+			return fmt.Errorf("event %s has unknown status %q", event.ID, event.Status)
 		}
 		if events[event.ID] {
 			return fmt.Errorf("duplicate event id %q", event.ID)
@@ -272,16 +341,29 @@ func Validate(r Registry) error {
 		if !validTime(event.OccurredAt) {
 			return fmt.Errorf("event %s has invalid occurredAt", event.ID)
 		}
-		if event.ImplementationDeadline != "" && !validTime(event.ImplementationDeadline) {
-			return fmt.Errorf("event %s has invalid implementationDeadline", event.ID)
+		if event.ImplementationDeadline != "" {
+			if !deadlineAllowed(event.Status) {
+				return fmt.Errorf("event %s implementationDeadline is not valid for status %s", event.ID, event.Status)
+			}
+			if !validTime(event.ImplementationDeadline) {
+				return fmt.Errorf("event %s has invalid implementationDeadline", event.ID)
+			}
+			occurred, _ := time.Parse(time.RFC3339, event.OccurredAt)
+			deadline, _ := time.Parse(time.RFC3339, event.ImplementationDeadline)
+			if deadline.Before(occurred) {
+				return fmt.Errorf("event %s implementationDeadline precedes occurredAt", event.ID)
+			}
 		}
 		for _, ref := range event.EvidenceRefs {
 			if !validEvidenceRef(ref) {
 				return fmt.Errorf("event %s has invalid evidence reference", event.ID)
 			}
 		}
-		if event.Status == Modified && event.ModificationSummary == "" {
+		if event.Status == Modified && blank(event.ModificationSummary) {
 			return fmt.Errorf("event %s requires a modification summary", event.ID)
+		}
+		if event.Status != Modified && !blank(event.ModificationSummary) {
+			return fmt.Errorf("event %s has a modification summary outside a modified event", event.ID)
 		}
 		if evidenceRequired(event.Status) && len(event.EvidenceRefs) == 0 {
 			return fmt.Errorf("event %s requires evidence for status %s", event.ID, event.Status)
@@ -292,6 +374,9 @@ func Validate(r Registry) error {
 	}
 	for _, proposal := range r.Proposals {
 		chain := ProposalEvents(r, proposal.ID)
+		if len(chain) == 0 {
+			return fmt.Errorf("proposal %q has no proposed genesis event", proposal.ID)
+		}
 		previous := "GENESIS"
 		current := Proposed
 		for index, event := range chain {

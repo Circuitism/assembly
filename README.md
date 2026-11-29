@@ -40,26 +40,26 @@ Go is now the canonical implementation. The TypeScript implementation remains in
 
 ```bash
 go test ./...
-go run ./cmd/tracker init data/sample-registry.json
 go run ./cmd/tracker validate data/sample-registry.json
 ```
 
-Create a sample registry:
+Create a new sample registry at a path that does not already exist. `init` refuses to overwrite existing registries:
 
 ```bash
-go run ./cmd/tracker init data/sample-registry.json
+go run ./cmd/tracker init data/new-registry.json
 ```
 
 Validate it:
 
 ```bash
-go run ./cmd/tracker validate data/sample-registry.json
+go run ./cmd/tracker validate data/new-registry.json
 ```
 
 Append a lifecycle event:
 
 ```bash
-go run ./cmd/tracker append data/sample-registry.json data/example-event.json
+cp data/sample-registry.json data/local-registry.json
+go run ./cmd/tracker append data/local-registry.json data/example-event.json
 ```
 
 Import a chronological JSON array of lifecycle events atomically through the operations interface or CLI:
@@ -99,7 +99,7 @@ cp data/sample-registry.json data/local-registry.json
 go run ./cmd/tracker serve data/local-registry.json localhost:8080
 ```
 
-Public reads require no authentication. The public dashboard remains at `GET /`; local registry operations are separated at `GET /operations`. On localhost, the operations interface can create actors, register proposals, and record lifecycle events through HTML forms. Form writes are restricted to loopback clients when no development token is configured, and browser-originated requests must be same-origin to reduce cross-site form submission risk.
+Public reads require no authentication. The public dashboard remains at `GET /`; local registry operations are separated at `GET /operations` and restricted to loopback clients. On localhost, the operations interface can create actors, register proposals, record lifecycle events, import historical events, and update registry settings through HTML forms. Form writes are restricted to loopback clients when no development token is configured, and browser-originated requests must be same-origin to reduce cross-site form submission risk. Responses include restrictive security headers, and JSON/upload endpoints have request-size limits.
 
 The JSON write endpoint is:
 

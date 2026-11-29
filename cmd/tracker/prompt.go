@@ -80,11 +80,16 @@ func buildGuidedEvent(registry lifecycle.Registry, input io.Reader, output io.Wr
 	if err != nil {
 		return lifecycle.Event{}, err
 	}
+	if deadline != "" {
+		if _, err := time.Parse(time.RFC3339, deadline); err != nil {
+			return lifecycle.Event{}, fmt.Errorf("implementation deadline must use RFC3339 format")
+		}
+	}
 	modification, err := prompt(reader, output, "Modification summary, optional")
 	if err != nil {
 		return lifecycle.Event{}, err
 	}
-	evidenceLabel, err := prompt(reader, output, "Evidence label, optional")
+	evidenceLabel, err := prompt(reader, output, "Evidence label, required for budgeted/implemented/evaluated")
 	if err != nil {
 		return lifecycle.Event{}, err
 	}
@@ -97,7 +102,7 @@ func buildGuidedEvent(registry lifecycle.Registry, input io.Reader, output io.Wr
 		evidence = append(evidence, lifecycle.EvidenceRef{Label: evidenceLabel, URL: evidenceURL})
 	}
 	return lifecycle.Event{
-		ID:                     fmt.Sprintf("evt-%d", time.Now().UnixNano()),
+		ID:                     newID("evt"),
 		ProposalID:             proposalID,
 		Status:                 lifecycle.Status(status),
 		OccurredAt:             time.Now().UTC().Format(time.RFC3339),

@@ -120,3 +120,70 @@ func TestImplementationRateUsesActionableProposals(t *testing.T) {
 		t.Fatalf("expected rejected proposals to be excluded from implementation rate, got %f", summary.ImplementationRate)
 	}
 }
+
+func TestProposalWithoutGenesisIsInvalid(t *testing.T) {
+	r := Registry{SchemaVersion: "0.1.0", Jurisdiction: "Example City", PublicBody: "Example Council", Actors: []Actor{{ID: "clerk", Name: "Clerk", Role: "steward"}}, Proposals: []Proposal{{ID: "p1", Title: "Crossings", Summary: "Safe crossings", SourceProcess: "PB", SubmittedAt: "2026-01-01T00:00:00Z"}}}
+	if err := Validate(r); err == nil {
+		t.Fatal("expected proposal without a genesis event to be invalid")
+	}
+}
+
+func TestDeadlineCannotPrecedeEvent(t *testing.T) {
+	r := testRegistry(t)
+	_, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-02-01T00:00:00Z", ActorID: "clerk", Rationale: "Accepted.", ImplementationDeadline: "2026-01-15T00:00:00Z"})
+	if err == nil {
+		t.Fatal("expected implementation deadline before occurredAt to be rejected")
+	}
+}
+
+func TestCompletedLateIsDerived(t *testing.T) {
+	r := testRegistry(t)
+	inputs := []Event{
+		{ID: "e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Accepted.", ImplementationDeadline: "2026-02-01T00:00:00Z"},
+		{ID: "e3", ProposalID: "p1", Status: ImplementationStarted, OccurredAt: "2026-01-10T00:00:00Z", ActorID: "clerk", Rationale: "Started."},
+		{ID: "e4", ProposalID: "p1", Status: Implemented, OccurredAt: "2026-02-15T00:00:00Z", ActorID: "clerk", Rationale: "Implemented.", EvidenceRefs: []EvidenceRef{{Label: "Completion", URL: "https://example.org/complete"}}},
+	}
+	for _, input := range inputs {
+		event, err := AppendEvent(r, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Events = append(r.Events, event)
+	}
+	state := DeriveState(r, "p1", time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
+	if state.Overdue {
+		t.Fatal("completed proposal should not be currently overdue")
+	}
+	if !state.CompletedLate {
+		t.Fatal("expected implementation after the deadline to be marked completed late")
+	}
+}
+
+func TestLifecycleFieldsAreStatusSpecific(t *testing.T) {
+	r := testRegistry(t)
+	_, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Accepted.", ModificationSummary: "Unrelated modification text"})
+	if err == nil {
+		t.Fatal("expected modification summary outside a modified event to be rejected")
+	}
+	_, err = AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Accepted.", ImplementationDeadline: "2026-02-01T00:00:00Z"})
+	if err != nil {
+		t.Fatalf("expected deadline on accepted event to be valid, got %v", err)
+	}
+	_, err = AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Rejected, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Rejected.", ImplementationDeadline: "2026-02-01T00:00:00Z"})
+	if err == nil {
+		t.Fatal("expected deadline on rejected event to be rejected")
+	}
+}
+
+func TestAcceptedProposalCanBeModified(t *testing.T) {
+	r := testRegistry(t)
+	accepted, err := AppendEvent(r, Event{ID: "e2", ProposalID: "p1", Status: Accepted, OccurredAt: "2026-01-03T00:00:00Z", ActorID: "clerk", Rationale: "Accepted."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Events = append(r.Events, accepted)
+	_, err = AppendEvent(r, Event{ID: "e3", ProposalID: "p1", Status: Modified, OccurredAt: "2026-01-04T00:00:00Z", ActorID: "clerk", Rationale: "The implementation scope changed.", ModificationSummary: "Reduced the first phase to two priority crossings."})
+	if err != nil {
+		t.Fatalf("expected accepted proposal to be publicly modifiable, got %v", err)
+	}
+}

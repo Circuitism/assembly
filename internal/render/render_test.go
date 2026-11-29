@@ -21,7 +21,7 @@ func TestDashboardIncludesInteractiveControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Search proposals", "Switch theme", "All statuses", "implemented", "Operations"} {
+	for _, expected := range []string{"Search proposals", "Switch theme", "All statuses", "implemented of actionable", "Operations", "Permalink"} {
 		if !strings.Contains(string(html), expected) {
 			t.Fatalf("dashboard missing %q", expected)
 		}
@@ -41,7 +41,7 @@ func TestOperationsPageIncludesWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Registry operations", "Accountable actors", "Record event", "Add proposal", "Add actor", "Import events", "data-allowed"} {
+	for _, expected := range []string{"Registry operations", "Accountable actors", "Record event", "Add proposal", "Add actor", "Import events", "Settings", "data-allowed"} {
 		if !strings.Contains(string(html), expected) {
 			t.Fatalf("operations page missing %q", expected)
 		}

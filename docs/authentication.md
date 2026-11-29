@@ -165,9 +165,11 @@ The Go server now separates public reads from writes:
 
 - `GET /` is public;
 - `GET /registry.json` is public;
-- `GET /operations` serves the local operations console;
+- `GET /operations` serves the local operations console and is restricted to loopback clients;
 - HTML form endpoints for actors, proposals, and lifecycle events are available to loopback clients when no development token is configured;
-- browser-originated form writes must also present a same-origin `Origin` header;
+- browser-originated form writes must also present a same-origin `Origin` header and non-cross-site `Sec-Fetch-Site` metadata when those browser headers are present;
+- responses include CSP, referrer, frame-ancestor, and content-type security headers;
+- JSON writes are limited to 1 MB and event-import uploads to 10 MB;
 - `POST /api/events` requires a bearer token when `ASSEMBLY_DEV_WRITE_TOKEN` is set;
 - writes are serialized with a server mutex before validation, hash-chain extension, and registry persistence;
 - registry writes use a temporary file followed by rename, reducing the risk of partially written JSON files.

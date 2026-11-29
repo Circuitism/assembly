@@ -10,7 +10,11 @@ The registry separates three questions that are often collapsed:
 
 A proposal can be accepted sincerely, accepted symbolically, modified into something weaker, budgeted but never implemented, implemented partially, or implemented and evaluated. The lifecycle therefore preserves modification, budget, implementation, and evaluation as distinct public facts.
 
-Lifecycle events must be chronological within each proposal. Backfilled historical entries should therefore be imported in occurrence order.
+Every proposal must begin with a `proposed` genesis event. Lifecycle events must be chronological within each proposal. Backfilled historical entries should therefore be imported in occurrence order.
+
+Implementation accountability distinguishes current overdue states from work completed after its public deadline. A terminal `implemented` or `evaluated` state therefore does not erase evidence that implementation occurred late.
+
+Post-acceptance modification is representable because implementation agreements often change after acceptance. Active lifecycle states may transition to `modified`, and every modification requires a public summary of what changed.
 
 ## Evidence model
 
@@ -20,7 +24,7 @@ Textual congruence alone is insufficient. Authorities may already support a prop
 
 ## Security and integrity
 
-The hash chain is canonicalized SHA-256 over event payloads. It makes silent rewriting easier to detect when registries or snapshots are replicated. It is not a blockchain and does not make false claims true. Public transparency logs, signed releases, or independent mirroring can be added later.
+The hash chain is SHA-256 over the Go implementation's deterministic event-payload encoding. Cross-language canonicalization still requires an explicit canonical JSON specification. It makes silent rewriting easier to detect when registries or snapshots are replicated. It is not a blockchain and does not make false claims true. Public transparency logs, signed releases, or independent mirroring can be added later.
 
 ## Privacy model
 
@@ -28,7 +32,7 @@ Prefer institutional actors over named individuals. Do not include participant a
 
 ## Known limitations
 
-- no graphical dashboard yet;
+- correction/redaction events are specified as a design direction but not implemented yet;
 - no multi-writer concurrency model yet;
 - no cryptographic signatures or transparency log yet;
 - no jurisdiction-specific legal records integration yet;

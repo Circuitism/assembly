@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"html"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -54,11 +57,27 @@ func load(path string) (lifecycle.Registry, error) {
 		return lifecycle.Registry{}, err
 	}
 	var registry lifecycle.Registry
-	if err := json.Unmarshal(data, &registry); err != nil {
+	if err := decodeJSONStrict(data, &registry); err != nil {
 		return registry, err
 	}
 	return registry, lifecycle.Validate(registry)
 }
+func decodeJSONStrict(data []byte, value any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(value); err != nil {
+		return err
+	}
+	var trailing struct{}
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("unexpected trailing JSON data")
+		}
+		return err
+	}
+	return nil
+}
+
 func writeJSON(path string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
@@ -75,10 +94,18 @@ func writeJSON(path string, value any) error {
 	return nil
 }
 
+func loopbackRemote(request *http.Request) bool {
+	host, _, err := net.SplitHostPort(request.RemoteAddr)
+	return err == nil && (host == "127.0.0.1" || host == "::1" || host == "localhost")
+}
+
 func authorizedWrite(request *http.Request, token string) bool {
 	if token == "" {
-		host, _, err := net.SplitHostPort(request.RemoteAddr)
-		if err != nil || (host != "127.0.0.1" && host != "::1" && host != "localhost") {
+		if !loopbackRemote(request) {
+			return false
+		}
+		fetchSite := request.Header.Get("Sec-Fetch-Site")
+		if fetchSite != "" && fetchSite != "same-origin" && fetchSite != "same-site" {
 			return false
 		}
 		origin := request.Header.Get("Origin")
@@ -96,15 +123,26 @@ func authorizedWrite(request *http.Request, token string) bool {
 	return subtle.ConstantTimeCompare([]byte(provided), []byte(token)) == 1
 }
 
-func formTime(value string) string {
+func newID(prefix string) string {
+	entropy := make([]byte, 12)
+	if _, err := rand.Read(entropy); err == nil {
+		return fmt.Sprintf("%s-%x", prefix, entropy)
+	}
+	return fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano())
+}
+
+func formTime(value string) (string, error) {
+	value = strings.TrimSpace(value)
 	if value == "" {
-		return ""
+		return "", nil
 	}
-	parsed, err := time.Parse("2006-01-02T15:04", value)
-	if err != nil {
-		return ""
+	for _, layout := range []string{"2006-01-02T15:04", "2006-01-02T15:04:05"} {
+		parsed, err := time.ParseInLocation(layout, value, time.Local)
+		if err == nil {
+			return parsed.UTC().Format(time.RFC3339), nil
+		}
 	}
-	return parsed.UTC().Format(time.RFC3339)
+	return "", fmt.Errorf("invalid date or time %q", value)
 }
 
 func splitTopics(value string) []string {
@@ -125,7 +163,7 @@ func actorFromForm(r *http.Request, now time.Time) (lifecycle.Actor, error) {
 	if name == "" || role == "" {
 		return lifecycle.Actor{}, fmt.Errorf("actor name and role are required")
 	}
-	return lifecycle.Actor{ID: fmt.Sprintf("actor-%d", now.UnixNano()), Name: name, Role: role, PublicContact: strings.TrimSpace(r.FormValue("publicContact"))}, nil
+	return lifecycle.Actor{ID: newID("actor"), Name: name, Role: role, PublicContact: strings.TrimSpace(r.FormValue("publicContact"))}, nil
 }
 
 func proposalFromForm(r *http.Request, actorID string, now time.Time) (lifecycle.Proposal, lifecycle.Event, error) {
@@ -135,13 +173,16 @@ func proposalFromForm(r *http.Request, actorID string, now time.Time) (lifecycle
 	if title == "" || summary == "" || sourceProcess == "" || actorID == "" {
 		return lifecycle.Proposal{}, lifecycle.Event{}, fmt.Errorf("title, summary, source process, and actor are required")
 	}
-	submittedAt := formTime(r.FormValue("submittedAt"))
+	submittedAt, err := formTime(r.FormValue("submittedAt"))
+	if err != nil {
+		return lifecycle.Proposal{}, lifecycle.Event{}, err
+	}
 	if submittedAt == "" {
 		submittedAt = now.UTC().Format(time.RFC3339)
 	}
-	id := fmt.Sprintf("proposal-%d", now.UnixNano())
+	id := newID("proposal")
 	proposal := lifecycle.Proposal{ID: id, Title: title, Summary: summary, SourceProcess: sourceProcess, SubmittedAt: submittedAt, Topics: splitTopics(r.FormValue("topics")), EvidenceRefs: []lifecycle.EvidenceRef{}}
-	event := lifecycle.Event{ID: fmt.Sprintf("evt-%d", now.UnixNano()), ProposalID: id, Status: lifecycle.Proposed, OccurredAt: submittedAt, ActorID: actorID, Rationale: "Proposal registered in the public implementation record.", EvidenceRefs: []lifecycle.EvidenceRef{}}
+	event := lifecycle.Event{ID: newID("evt"), ProposalID: id, Status: lifecycle.Proposed, OccurredAt: submittedAt, ActorID: actorID, Rationale: "Proposal registered in the public implementation record.", EvidenceRefs: []lifecycle.EvidenceRef{}}
 	return proposal, event, nil
 }
 
@@ -155,22 +196,34 @@ func eventFromForm(r *http.Request, now time.Time) (lifecycle.Event, error) {
 	if label != "" {
 		evidence = append(evidence, lifecycle.EvidenceRef{Label: label, URL: evidenceURL})
 	}
-	occurredAt := formTime(r.FormValue("occurredAt"))
+	occurredAt, err := formTime(r.FormValue("occurredAt"))
+	if err != nil {
+		return lifecycle.Event{}, err
+	}
 	if occurredAt == "" {
 		occurredAt = now.UTC().Format(time.RFC3339)
 	}
+	deadline, err := formTime(r.FormValue("implementationDeadline"))
+	if err != nil {
+		return lifecycle.Event{}, err
+	}
 	return lifecycle.Event{
-		ID:                     fmt.Sprintf("evt-%d", now.UnixNano()),
+		ID:                     newID("evt"),
 		ProposalID:             strings.TrimSpace(r.FormValue("proposalId")),
 		Status:                 lifecycle.Status(strings.TrimSpace(r.FormValue("status"))),
 		OccurredAt:             occurredAt,
 		ActorID:                strings.TrimSpace(r.FormValue("actorId")),
 		Rationale:              strings.TrimSpace(r.FormValue("rationale")),
-		ImplementationDeadline: formTime(r.FormValue("implementationDeadline")),
+		ImplementationDeadline: deadline,
 		CostEstimate:           strings.TrimSpace(r.FormValue("costEstimate")),
 		ModificationSummary:    strings.TrimSpace(r.FormValue("modificationSummary")),
 		EvidenceRefs:           evidence,
 	}, nil
+}
+
+func parseLimitedForm(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	return r.ParseForm()
 }
 
 func writeFormError(w http.ResponseWriter, status int, message string) {
@@ -180,6 +233,9 @@ func writeFormError(w http.ResponseWriter, status int, message string) {
 }
 
 func importEvents(registry lifecycle.Registry, inputs []lifecycle.Event) (lifecycle.Registry, int, error) {
+	if len(inputs) == 0 {
+		return registry, 0, fmt.Errorf("event import is empty")
+	}
 	for _, input := range inputs {
 		event, err := lifecycle.AppendEvent(registry, input)
 		if err != nil {
@@ -197,15 +253,57 @@ func persistRegistry(path string, registry lifecycle.Registry) error {
 	return writeJSON(path, registry)
 }
 
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Frame-Options", "DENY")
+		next.ServeHTTP(w, r)
+	})
+}
+
 func serve(path, address string) error {
 	var writeMutex sync.Mutex
 	writeToken := os.Getenv("ASSEMBLY_DEV_WRITE_TOKEN")
 	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/settings" {
+			if !authorizedWrite(r, writeToken) {
+				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if err := parseLimitedForm(w, r); err != nil {
+				writeFormError(w, http.StatusBadRequest, "The submitted form could not be read. Check the fields and try again.")
+				return
+			}
+			jurisdiction := strings.TrimSpace(r.FormValue("jurisdiction"))
+			publicBody := strings.TrimSpace(r.FormValue("publicBody"))
+			if jurisdiction == "" || publicBody == "" {
+				writeFormError(w, http.StatusBadRequest, "jurisdiction and public body are required")
+				return
+			}
+			writeMutex.Lock()
+			defer writeMutex.Unlock()
+			registry, err := load(path)
+			if err != nil {
+				writeFormError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			registry.Jurisdiction = jurisdiction
+			registry.PublicBody = publicBody
+			if err := persistRegistry(path, registry); err != nil {
+				writeFormError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			http.Redirect(w, r, "/operations?saved=settings", http.StatusSeeOther)
+			return
+		}
 		if r.Method == http.MethodPost && r.URL.Path == "/import-events" {
 			if !authorizedWrite(r, writeToken) {
 				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
 				return
 			}
+			r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
 			if err := r.ParseMultipartForm(10 << 20); err != nil {
 				writeFormError(w, http.StatusBadRequest, "The upload could not be read. Use a JSON file under 10 MB.")
 				return
@@ -217,7 +315,9 @@ func serve(path, address string) error {
 			}
 			defer file.Close()
 			var inputs []lifecycle.Event
-			if err := json.NewDecoder(file).Decode(&inputs); err != nil {
+			decoder := json.NewDecoder(file)
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&inputs); err != nil {
 				writeFormError(w, http.StatusBadRequest, "The file must contain a JSON array of lifecycle events.")
 				return
 			}
@@ -245,7 +345,7 @@ func serve(path, address string) error {
 				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
 				return
 			}
-			if err := r.ParseForm(); err != nil {
+			if err := parseLimitedForm(w, r); err != nil {
 				writeFormError(w, http.StatusBadRequest, "The submitted form could not be read. Check the fields and try again.")
 				return
 			}
@@ -274,7 +374,7 @@ func serve(path, address string) error {
 				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
 				return
 			}
-			if err := r.ParseForm(); err != nil {
+			if err := parseLimitedForm(w, r); err != nil {
 				writeFormError(w, http.StatusBadRequest, "The submitted form could not be read. Check the fields and try again.")
 				return
 			}
@@ -310,7 +410,7 @@ func serve(path, address string) error {
 				http.Error(w, "write access unavailable or unauthorized", http.StatusUnauthorized)
 				return
 			}
-			if err := r.ParseForm(); err != nil {
+			if err := parseLimitedForm(w, r); err != nil {
 				writeFormError(w, http.StatusBadRequest, "The submitted form could not be read. Check the fields and try again.")
 				return
 			}
@@ -345,7 +445,9 @@ func serve(path, address string) error {
 				return
 			}
 			var input lifecycle.Event
-			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&input); err != nil {
 				http.Error(w, "invalid event JSON", http.StatusBadRequest)
 				return
 			}
@@ -391,6 +493,10 @@ func serve(path, address string) error {
 			return
 		}
 		if r.URL.Path == "/operations" {
+			if !loopbackRemote(r) {
+				http.Error(w, "operations console is restricted to localhost", http.StatusForbidden)
+				return
+			}
 			html, err := render.Operations(registry, time.Now().UTC())
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -416,7 +522,7 @@ func serve(path, address string) error {
 	if writeToken == "" {
 		fmt.Println("Localhost form writes enabled; set ASSEMBLY_DEV_WRITE_TOKEN to require bearer authentication for API writes.")
 	}
-	return http.ListenAndServe(address, http.HandlerFunc(handler))
+	return http.ListenAndServe(address, withSecurityHeaders(http.HandlerFunc(handler)))
 }
 
 func main() {
@@ -427,6 +533,11 @@ func main() {
 	command, path := os.Args[1], os.Args[2]
 	switch command {
 	case "init":
+		if _, err := os.Stat(path); err == nil {
+			fatal(fmt.Errorf("refusing to overwrite existing registry %s", path))
+		} else if !os.IsNotExist(err) {
+			fatal(err)
+		}
 		if err := writeJSON(path, sample()); err != nil {
 			fatal(err)
 		}
@@ -483,7 +594,7 @@ func main() {
 			fatal(err)
 		}
 		var input lifecycle.Event
-		if err := json.Unmarshal(data, &input); err != nil {
+		if err := decodeJSONStrict(data, &input); err != nil {
 			fatal(err)
 		}
 		event, err := lifecycle.AppendEvent(registry, input)
@@ -509,7 +620,7 @@ func main() {
 			fatal(err)
 		}
 		var inputs []lifecycle.Event
-		if err := json.Unmarshal(data, &inputs); err != nil {
+		if err := decodeJSONStrict(data, &inputs); err != nil {
 			fatal(err)
 		}
 		updated, count, err := importEvents(registry, inputs)
